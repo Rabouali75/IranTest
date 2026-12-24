@@ -294,7 +294,7 @@ class Check:Form {
  speed.Items.AddRange(new[]{"Eco  2 / 1","Balanced  6 / 2","Fast  10 / 3","Custom"});
  speed.SetBounds(169,9,147,30);browserBox.SetBounds(326,9,193,30);
  settings.SetBounds(530,7,128,32);settings.Text="Settings";
- var portable=new Label{Bounds=new Rectangle(672,13,215,22),Text="Portable   /   IranTest 9",ForeColor=Color.Teal,TextAlign=ContentAlignment.TopRight};
+ var portable=new Label{Bounds=new Rectangle(672,13,215,22),Text="Portable   /   IranTest 9.1",ForeColor=Color.Teal,TextAlign=ContentAlignment.TopRight};
  Controls.AddRange(new Control[]{speed,browserBox,settings,portable});
  Sync();
  settings.Click+=(s,e)=>Preferences();
@@ -303,7 +303,7 @@ class Check:Form {
  }
  void Preferences(bool customMode=false){
  if(busy)return;
- using(var f=new Form{Text="IranTest 9   /   Settings",Font=Font,ClientSize=new Size(604,498),BackColor=Color.White,FormBorderStyle=FormBorderStyle.FixedDialog,MaximizeBox=false,MinimizeBox=false,StartPosition=FormStartPosition.CenterParent}){
+ using(var f=new Form{Text="IranTest 9.1   /   Settings",Font=Font,ClientSize=new Size(604,498),BackColor=Color.White,FormBorderStyle=FormBorderStyle.FixedDialog,MaximizeBox=false,MinimizeBox=false,StartPosition=FormStartPosition.CenterParent}){
  Action<string,int> label=(text,y)=>f.Controls.Add(new Label{Text=text,Bounds=new Rectangle(22,y,556,24),ForeColor=Color.FromArgb(25,60,78)});
  label("Website performance",18);
  var presets=new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList,Bounds=new Rectangle(22,48,165,30)};
@@ -378,7 +378,7 @@ class Check:Form {
  Controls.Add(new Label{Text=text,Bounds=new Rectangle(18,y,866,24),ForeColor=Color.FromArgb(32,61,83)});
  }
  public Check(){
- Font=new Font("Segoe UI",10); Text="IranTest 9   /   Download checks";ClientSize=new Size(904,548);
+ Font=new Font("Segoe UI",10); Text="IranTest 9.1   /   Download checks";ClientSize=new Size(904,548);
  StartPosition=FormStartPosition.CenterScreen;BackColor=Color.White;FormBorderStyle=FormBorderStyle.FixedSingle;MaximizeBox=false;
  LabelAt("Direct HTTPS link to a public file",15);
  link.SetBounds(18,41,720,29);run.SetBounds(748,38,138,33);run.Text="Start scan";run.BackColor=Color.Teal;run.ForeColor=Color.White;run.FlatStyle=FlatStyle.Flat;
@@ -664,11 +664,21 @@ class Check:Form {
  try{await Discover();}finally{busy=false;if(!IsDisposed){mode.Enabled=demo.Enabled=refresh.Enabled=run.Enabled=true;run.Text="Start scan";}}
  };
  }
+ static bool TryTarget(string input,bool website,out Uri u){
+ string target=input.Trim();
+ if(website && !Regex.IsMatch(target,@"^[a-zA-Z][a-zA-Z0-9+.-]*:") && !target.StartsWith("/"))
+     target="https://"+target;
+ if(!Uri.TryCreate(target,UriKind.Absolute,out u)||u.Scheme!="https"||u.UserInfo!=""||u.HostNameType!=UriHostNameType.Dns||!u.Host.Contains(".")||Regex.IsMatch(target,@"[\s""\\]"))return false;
+ return !website || (u.IsDefaultPort && !u.Host.TrimEnd('.').EndsWith(".local") && !u.Host.TrimEnd('.').EndsWith(".localhost"));
+ }
  async Task Run(){
- Uri u;string target=link.Text.Trim(),proxy=custom.Text.Trim().ToLowerInvariant();
- if(!Uri.TryCreate(target,UriKind.Absolute,out u)||u.Scheme!="https"||u.UserInfo!=""||u.HostNameType!=UriHostNameType.Dns||!u.Host.Contains(".")||Regex.IsMatch(target,@"[\s""\\]")){note.Text="Use a public HTTPS file link without credentials.";return;}
+ Uri u;string proxy=custom.Text.Trim().ToLowerInvariant();
+ if(!TryTarget(link.Text,web,out u)){
+ note.Text=web?"Enter a public domain or HTTPS website, such as example.com, without credentials or a custom port.":"Use a public HTTPS file link without credentials.";return;
+ }
+ if(web)link.Text=u.AbsoluteUri;
  if(proxy!=""&&!Safe(proxy)){note.Text="Use a supported protocol followed by ://IP:port or leave blank.";return;}
- isTrusted=web&&trusted.Checked;if(isTrusted&&proxy==""){note.Text="Trusted mode requires your own proxy. No public lists were contacted.";return;} if(web&&(!u.IsDefaultPort||u.Host.EndsWith(".local")||u.Host.EndsWith(".localhost"))){note.Text="Use a public HTTPS page on the default port.";return;} mode.Enabled=trusted.Enabled=geo.Enabled=demo.Enabled=false;busy=true;stop=false;run.Text="Stop";refresh.Enabled=copy.Enabled=link.Enabled=custom.Enabled=false;
+ isTrusted=web&&trusted.Checked;if(isTrusted&&proxy==""){note.Text="Trusted mode requires your own proxy. No public lists were contacted.";return;} mode.Enabled=trusted.Enabled=geo.Enabled=demo.Enabled=false;busy=true;stop=false;run.Text="Stop";refresh.Enabled=copy.Enabled=link.Enabled=custom.Enabled=false;
  try{
  probe=Probe;settings.Enabled=speed.Enabled=browserBox.Enabled=false;if(web&&!await PrepareBrowser())return;
  string[] list={proxy};
@@ -706,7 +716,7 @@ class Check:Form {
  }
  [System.Runtime.InteropServices.DllImport("user32.dll",CharSet=System.Runtime.InteropServices.CharSet.Unicode,EntryPoint="SendMessageW")] static extern IntPtr Cue(IntPtr hwnd,int message,IntPtr flag,string value);
  void SetupWeb(){
- ClientSize=new Size(904,690);Text="IranTest 9   /   Download and website checks";
+ ClientSize=new Size(904,690);Text="IranTest 9.1   /   Download and website checks";
   other.SetBounds(18,640,133,34);other.Text="Browser info";
  var info=new Label{Text="Opening a browser makes a new connection.",Bounds=new Rectangle(465,646,426,46)};
  Controls.AddRange(new Control[]{other,info});
@@ -726,7 +736,7 @@ class Check:Form {
  table.Items.Clear();table.Columns.Clear();ReleasePages();progress.Value=0;copy.Enabled=false;
  int i=0;var widths=web?new[]{197,105,50,59,46,91,291}:new[]{206,166,200,105,72,93};
  foreach(string name in (web?webTitle:title).Split('|'))table.Columns.Add(name.Trim(),widths[i++]);
- Cue(link.Handle,0x1501,new IntPtr(1),web?"Public HTTPS website address":"Direct HTTPS file link");
+ Cue(link.Handle,0x1501,new IntPtr(1),web?"Website (example.com or https://example.com)":"Direct HTTPS file link");
  foot.Text=web?"Public proxies are for public browsing only. Never enter passwords or bank details. Country via Cloudflare.":"File samples discarded. Download history contains proxy results only.";
  note.Text=web?"Quick HTTPS check, then a browser preview. Select a row to inspect the result.":"Four parallel checks. Each valid sample starts its own GET immediately.";
  sources.Text=web?"Use a trusted private proxy for sensitive sites. No forms are filled or submitted by the tester.":"Lists refresh on each full scan.";
@@ -1067,6 +1077,12 @@ class Check:Form {
  }
 
  public static void Tests(){PolicyTests();
+ Uri site;
+ foreach(var host in new[]{"google.com","www.google.com","sub.example.org/path?x=1#top","ajums.ac.ir/"})
+ if(!TryTarget(" "+host+" ",true,out site)||site.AbsoluteUri!=new Uri("https://"+host).AbsoluteUri)Environment.Exit(50);
+ foreach(var bad in new[]{"","bad name.com","localhost","site.local","host.localhost","127.0.0.1","http://example.org","user@example.org","https://user:pass@example.org","example.org:8080","https://example.org:8080","ftp://example.org","//example.org"})
+ if(TryTarget(bad,true,out site))Environment.Exit(51);
+ if(!TryTarget("https://example.org/Case?q=Test",true,out site)||site.AbsoluteUri!="https://example.org/Case?q=Test"||TryTarget("example.org/file",false,out site)||!TryTarget("https://example.org/file",false,out site))Environment.Exit(52);
  byte[] data=new byte[Full+1024],b=new byte[65536];
  byte[] header={0x1a,0x45,0xdf,0xa3,0x8b,0x42,0x82,0x88};
  header.CopyTo(data,0);Encoding.ASCII.GetBytes("matroska").CopyTo(data,8);
