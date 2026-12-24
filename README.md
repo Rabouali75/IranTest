@@ -1,17 +1,20 @@
-# IranTest 9
+# IranTest 9.1
+
+**[Download IranTest9.zip for Windows](https://github.com/Rabouali75/IranTest/releases/latest/download/IranTest9.zip)** · [Release notes](https://github.com/Rabouali75/IranTest/releases/latest)
+
+Extract the ZIP into a writable folder and run `IranTest9.exe`. No installer or compiler is needed. The **Code > Download ZIP** menu contains source files only.
 
 IranTest is a portable Windows app for checking whether a public HTTPS page or download works through a proxy listed in Iran. A server can return HTTP 200 and still show a location restriction in Persian. IranTest renders the page, checks its visible content and lets you review a screenshot before opening a browser.
 
 > **Use public links only.** A full scan requests the same URL through many third-party proxies. Never use public proxies for banking, sign-ins, private files or links containing access tokens. Keep certificate checks enabled. Use only services and proxies you have permission to use.
 
-## Build and run
+## Quick start
 
-You need Windows, .NET Framework 4.8 with its C# compiler, and Windows curl.exe. Website mode also needs a compatible Chromium browser.
+You need Windows with .NET Framework 4.8 and `curl.exe`. Website mode also needs a compatible Chromium browser.
 
-1. Choose **Code > Download ZIP** on the repository page and extract all files to a writable folder.
-2. Open Command Prompt in that folder and run **build.cmd**. The script compiles the included source locally without downloading dependencies.
-3. Launch **IranTest9.exe**. Choose **Website** or **Download** and paste a public HTTPS URL.
-4. Enter a proxy such as `socks5://IP:port` to test one endpoint. Leave that field blank to use fresh listings and previously successful download proxies. Select **Start scan**.
+1. Choose **Website** or **Download**.
+2. In **Website**, type a domain such as `example.com` or `www.example.com/news`. IranTest 9.1 adds `https://` when you start the scan and keeps the hostname and path you entered. Full HTTPS URLs work too. In **Download**, paste the complete direct HTTPS file link.
+3. Enter a proxy such as `socks5://IP:port` to test one endpoint. Leave that field blank to use fresh listings and previously successful download proxies. Select **Start scan**.
 
 The app reads HTTP, HTTPS, SOCKS4 and SOCKS5 listings from ProxySpace, ProxyHub, Proxy5, Proxifly and Litport. **Sources** shows import counts, duplicate entries and errors. Listings can be stale. The optional exit-country check contacts Cloudflare.
 
@@ -48,7 +51,11 @@ A successful sample cannot establish full-file integrity, future availability or
 
 ## Data and sharing
 
-Preferences, proxy history, reference layouts and interactive browser profiles live in `IranTest9-Data` beside the executable. Profiles can contain cookies and history. Temporary browser profiles use Windows Temp with best-effort cleanup. Close interactive windows before using **Settings > Reset personal data**. Share the original source ZIP and keep your data folder private.
+Preferences, proxy history, reference layouts and interactive browser profiles live in `IranTest9-Data` beside the executable. Profiles can contain cookies and history. Temporary browser profiles use Windows Temp with best-effort cleanup. Close interactive windows before using **Settings > Reset personal data**. Share the original release ZIP and keep your data folder private.
+
+## Build from source (optional)
+
+Choose **Code > Download ZIP**, extract the source and run `build.cmd` in that folder with the .NET Framework 4.8 C# compiler installed. This creates `IranTest9.exe` locally.
 
 ## Local checks
 
