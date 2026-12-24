@@ -1,0 +1,10 @@
+IranTest*-Data/
+*.exe
+*.pdb
+*.zip
+*.tsv
+*.tmp
+*.log
+.vs/
+bin/
+obj/

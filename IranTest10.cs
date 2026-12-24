@@ -67,10 +67,11 @@ class BrowserInfo {
  }
 }
 class Prefs{
- public int preset=1,quick=6,render=2;
+ public int limit=5,preset=1,quick=6,render=2;
  public bool same=true;
  public string open="",test="";
  public void Limit(){
+ limit=Math.Min(30,Math.Max(1,limit));
  if(preset<0||preset>3)preset=1;
  quick=preset<3?new[]{2,6,10}[preset]:Math.Min(10,Math.Max(1,quick));
  render=preset<3?new[]{1,2,3}[preset]:Math.Min(3,Math.Max(1,render));
@@ -234,7 +235,7 @@ static class App { static string curl=Path.Combine(Environment.SystemDirectory,"
  }
 }
 class Check:Form {
- static readonly string Root=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"IranTest9-Data");
+ static readonly string Root=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"IranTest10-Data");
  static string settingsPath=Path.Combine(Root,"preferences.json");
  Prefs prefs=new Prefs();
  List<BrowserInfo> browsers=BrowserInfo.Find();
@@ -294,7 +295,7 @@ class Check:Form {
  speed.Items.AddRange(new[]{"Eco  2 / 1","Balanced  6 / 2","Fast  10 / 3","Custom"});
  speed.SetBounds(169,9,147,30);browserBox.SetBounds(326,9,193,30);
  settings.SetBounds(530,7,128,32);settings.Text="Settings";
- var portable=new Label{Bounds=new Rectangle(672,13,215,22),Text="Portable   /   IranTest 9.1",ForeColor=Color.Teal,TextAlign=ContentAlignment.TopRight};
+ var portable=new Label{Bounds=new Rectangle(672,13,215,22),Text="Portable   /   IranTest 10",ForeColor=Color.Teal,TextAlign=ContentAlignment.TopRight};
  Controls.AddRange(new Control[]{speed,browserBox,settings,portable});
  Sync();
  settings.Click+=(s,e)=>Preferences();
@@ -303,7 +304,7 @@ class Check:Form {
  }
  void Preferences(bool customMode=false){
  if(busy)return;
- using(var f=new Form{Text="IranTest 9.1   /   Settings",Font=Font,ClientSize=new Size(604,498),BackColor=Color.White,FormBorderStyle=FormBorderStyle.FixedDialog,MaximizeBox=false,MinimizeBox=false,StartPosition=FormStartPosition.CenterParent}){
+ using(var f=new Form{Text="IranTest 10   /   Settings",Font=Font,ClientSize=new Size(604,536),BackColor=Color.White,FormBorderStyle=FormBorderStyle.FixedDialog,MaximizeBox=false,MinimizeBox=false,StartPosition=FormStartPosition.CenterParent}){
  Action<string,int> label=(text,y)=>f.Controls.Add(new Label{Text=text,Bounds=new Rectangle(22,y,556,24),ForeColor=Color.FromArgb(25,60,78)});
  label("Website performance",18);
  var presets=new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList,Bounds=new Rectangle(22,48,165,30)};
@@ -331,11 +332,14 @@ class Check:Form {
  var found=browsers.FirstOrDefault(x=>String.Equals(x.path,dlg.FileName,StringComparison.OrdinalIgnoreCase));
  if(found==null){found=new BrowserInfo{manual=true,path=dlg.FileName,name="Custom "+(browsers.Count+1)};browsers.Add(found);o.Items.Add(found);t.Items.Add(found);}
  o.SelectedItem=found;msg.Text="Manual paths are session-only. Select the browser executable, not an installer."; }};
- label("Portable data   /   Stored beside the app in IranTest9-Data",343);
+ label("Portable data   /   Stored beside the app in IranTest10-Data",343);
  label("Share the original ZIP. It contains no preferences, history or browser profiles.",371);
- var reset=new Button{Text="Reset personal data",Bounds=new Rectangle(22,430,190,36)};
- var ok=new Button{Text="Save",Bounds=new Rectangle(465,430,113,36),BackColor=Color.Teal,ForeColor=Color.White,FlatStyle=FlatStyle.Flat};
- var cancel=new Button{Text="Cancel",Bounds=new Rectangle(345,430,110,36),DialogResult=DialogResult.Cancel};
+ label("Consecutive failures before removal (per working mode)",407);
+ var limit=new NumericUpDown{Minimum=1,Maximum=30,Value=prefs.limit,Bounds=new Rectangle(501,403,77,30)};
+ f.Controls.Add(limit);
+ var reset=new Button{Text="Reset personal data",Bounds=new Rectangle(22,468,190,36)};
+ var ok=new Button{Text="Save",Bounds=new Rectangle(465,468,113,36),BackColor=Color.Teal,ForeColor=Color.White,FlatStyle=FlatStyle.Flat};
+ var cancel=new Button{Text="Cancel",Bounds=new Rectangle(345,468,110,36),DialogResult=DialogResult.Cancel};
  bool checking=false;
  f.FormClosing+=(a,b)=>{if(checking)b.Cancel=true;};
  verify.Click+=async(a,b)=>{
@@ -348,10 +352,10 @@ class Check:Form {
  reset.Click+=(a,b)=>{
  if(Existing()!=IntPtr.Zero){MessageBox.Show("Close the app's browser window before resetting.");return;}
  if(MessageBox.Show("Close all IranTest browser windows first. Permanently remove this copy's preferences, proxy history, website references and browser profiles? Earlier versions and your regular browser are untouched.","Reset portable data",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
- try{ClearData();ReleasePages();table.Items.Clear();link.Clear();custom.Clear();stats.Clear();prefs=new Prefs();cached=null;checkedUrl=refShape=refPath="";browsers=BrowserInfo.Find();trusted.Checked=false;geo.Checked=true;progress.Value=0;report="No sources loaded yet.";copy.Enabled=false;note.Text="Portable data reset.";sources.Text="";f.Close();}
+ try{ClearData();ReleasePages();table.Items.Clear();link.Clear();custom.Clear();stats.Clear();beforeWeb.Clear();saveEnabled=true;Persist();prefs=new Prefs();fresh=new string[0];scope.SelectedIndex=0;totals.Text="History cleared.";checkedUrl=refShape=refPath="";browsers=BrowserInfo.Find();trusted.Checked=false;geo.Checked=true;progress.Value=0;report="No sources loaded yet.";copy.Enabled=false;note.Text="Portable data reset.";sources.Text="";f.Close();}
  catch(Exception ex){msg.Text="Reset incomplete. Close any open profiles and retry. "+ex.Message;}
  };
- ok.Click+=(a,b)=>{prefs=new Prefs{preset=presets.SelectedIndex,quick=(int)q.Value,render=(int)r.Value,same=same.Checked,open=Choice(o),test=Choice(t)};prefs.Limit();SavePrefs();f.Close();};
+ ok.Click+=(a,b)=>{prefs=new Prefs{limit=(int)limit.Value,preset=presets.SelectedIndex,quick=(int)q.Value,render=(int)r.Value,same=same.Checked,open=Choice(o),test=Choice(t)};prefs.Limit();SavePrefs();f.Close();};
  f.CancelButton=cancel;f.Controls.AddRange(new Control[]{presets,q,r,o,same,t,pick,msg,verify,reset,ok,cancel});f.ShowDialog(this);Sync();chosen=Resolve(prefs.open);Actions();
  }}
  static void Verify(BrowserInfo candidate){
@@ -378,22 +382,27 @@ class Check:Form {
  Controls.Add(new Label{Text=text,Bounds=new Rectangle(18,y,866,24),ForeColor=Color.FromArgb(32,61,83)});
  }
  public Check(){
- Font=new Font("Segoe UI",10); Text="IranTest 9.1   /   Download checks";ClientSize=new Size(904,548);
+ Font=new Font("Segoe UI",10); Text="IranTest 10   /   Download checks";ClientSize=new Size(904,548);
  StartPosition=FormStartPosition.CenterScreen;BackColor=Color.White;FormBorderStyle=FormBorderStyle.FixedSingle;MaximizeBox=false;
  LabelAt("Direct HTTPS link to a public file",15);
  link.SetBounds(18,41,720,29);run.SetBounds(748,38,138,33);run.Text="Start scan";run.BackColor=Color.Teal;run.ForeColor=Color.White;run.FlatStyle=FlatStyle.Flat;
- LabelAt("Optional proxy URL    /    Leave blank to check all sources and previous winners.",82);
- custom.SetBounds(18,108,540,27);scan.SetBounds(568,105,154,32);scan.Text="Copy proxy";
+ LabelAt("Optional proxy URL    /    Enter one proxy to override the scan mode.",82);
+ scope.DropDownStyle=ComboBoxStyle.DropDownList;scope.Items.AddRange(new[]{"Smart scan","History only","Fresh only"});scope.SelectedIndex=0;
+ scope.SetBounds(18,106,155,30);Controls.Add(scope);
+ totals.SetBounds(18,416,868,25);totals.ForeColor=Color.Teal;totals.Font=new Font("Segoe UI",9,FontStyle.Bold);
+ Controls.Add(totals);
+ custom.SetBounds(183,108,375,27);scan.SetBounds(568,105,154,32);scan.Text="Copy proxy";
  copy.SetBounds(732,105,154,32);copy.Text="Copy results";copy.Enabled=false;
- table.SetBounds(18,153,868,262);table.View=View.Details;table.FullRowSelect=true;table.HideSelection=false;table.MultiSelect=false;
+ table.SetBounds(18,153,868,236);table.View=View.Details;table.FullRowSelect=true;table.HideSelection=false;table.MultiSelect=false;
  int i=0;int[] widths={206,166,200,105,72,93};
  foreach(string name in title.Split('|'))table.Columns.Add(name.Trim(),widths[i++]);
- progress.SetBounds(18,428,868,7); note.SetBounds(18,443,868,25);
+ progress.SetBounds(18,399,868,7); note.SetBounds(18,443,868,25);
  note.Text="Four parallel tests. Each valid sample starts its own GET immediately, up to 10 MiB.";
  sources.SetBounds(18,473,868,26);sources.Text="Fresh lists load on each full scan. Location unverified.";
  LabelAt("Public links only. Samples discarded. Only proxy history is saved. No changes to IDM or Brave.",509);
  Controls.AddRange(new Control[]{link,custom,run,scan,copy,table,note,progress,sources});
- Setup();SetupWeb();OptionsBar(); run.Click+=async(s,e)=>{if(busy){Cancel();run.Enabled=false;note.Text="Stopping...";}else await Run();};
+ Setup();SetupWeb();OptionsBar();
+ scope.SelectedIndexChanged+=(a,b)=>ScopeHint();ScopeHint(); run.Click+=async(s,e)=>{if(busy){Cancel();run.Enabled=false;note.Text="Stopping...";}else await Run();};
  FormClosing+=(s,e)=>{Cancel();foreach(var r in results.Values)if(r.live!=null)r.live.Dispose();};
  scan.Click+=(s,e)=>{if(table.SelectedItems.Count>0)CopyText(table.SelectedItems[0].Text);else note.Text="Select a proxy row first.";};
  copy.Click+=(s,e)=>CopyText((web?webTitle:title)+"\r\n"+String.Join("\r\n",table.Items.Cast<ListViewItem>().Select(row=>String.Join(" | ",row.SubItems.Cast<ListViewItem.ListViewSubItem>().Select(c=>c.Text)))));
@@ -506,7 +515,7 @@ class Check:Form {
  }
  async Task Worker(string url,Queue<ListViewItem> queue){
  while(!stop&&queue.Count>0){
- var row=queue.Dequeue();int col=1;
+ var row=queue.Dequeue();int col=1;bool retried=false;
  try{
  string server=row.Text;
  string[] first=null;
@@ -516,6 +525,10 @@ class Check:Form {
  row.SubItems[col].Text="Connecting...";
  row.SubItems[3].Text="0";row.SubItems[4].Text="-";
  var r=await Task.Run(()=>probe(url,server,range,row));
+ if(!stop&&!IsDisposed&&!retried&&reliable.Contains(server)&&TimedOut(r[4])){
+ retried=true;retryCount++;Summary();row.SubItems[col].Text="Retrying...";
+ r=await Task.Run(()=>probe(url,server,range,row));
+ }
  if(IsDisposed)return;
  if(stop){row.SubItems[col].Text="Stopped";return;}
  for(int j=1;j<=3;j++)row.SubItems[j+2].Text=r[j];
@@ -601,41 +614,197 @@ class Check:Form {
  return f;
  }
  Button refresh=new Button(),details=new Button(),history=new Button();
- string[] cached=null;
+ 
  string report="No sources loaded yet.";
  string db=Path.Combine(Root,"history.tsv");
- class Stat{public int attempts,hits;public string last="",speed="",result="";}
+ static readonly System.Globalization.CultureInfo Inv=System.Globalization.CultureInfo.InvariantCulture;
+ const string Header="IranTest10\tproxy history v1";
+ class RecordSet {
+ public int tries,hits,fail;
+ public double avg;
+ public DateTime last;
+ public bool Active(int limit){return hits>0 && fail<limit;}
+ public RecordSet Copy(){return (RecordSet)MemberwiseClone();}
+ public double Rate{get{return tries==0?0:(double)hits/tries;}}
+ public string Summary{get{return tries==0?"—":hits+"/"+tries+"  "+Rate.ToString("P0");}}
+ public void Add(bool pass,double value){
+ tries++;
+ if(!pass){fail++;return;}
+ hits++;fail=0;last=DateTime.UtcNow;
+ avg+=(value-avg)/hits;
+ }
+ public string Pack(){return String.Join("\t",tries,hits,fail,avg.ToString("R",Inv),last.Ticks);}
+ public static RecordSet Parse(string[] a,int i){
+ var m=new RecordSet{tries=int.Parse(a[i],Inv),hits=int.Parse(a[i+1],Inv),fail=int.Parse(a[i+2],Inv),avg=double.Parse(a[i+3],Inv),last=new DateTime(long.Parse(a[i+4],Inv),DateTimeKind.Utc)};
+ if(m.tries<0||m.tries>100000000||m.hits<0||m.hits>m.tries||m.fail<0||m.fail>m.tries-m.hits||double.IsNaN(m.avg)||m.avg<0||m.avg>1e12||m.last>DateTime.UtcNow.AddDays(1)||(m.hits==0)!=(m.last.Ticks==0))throw new FormatException("Invalid proxy statistics.");
+ return m;
+ }
+ }
+ class Stat{
+ public RecordSet file=new RecordSet(),page=new RecordSet();
+ public RecordSet For(bool website){return website?page:file;}
+ public Stat Copy(){return new Stat{file=file.Copy(),page=page.Copy()};}
+ public DateTime Last{get{return page.last>file.last?page.last:file.last;}}
+ public bool Live(int limit){return file.Active(limit)||page.Active(limit);}
+ }
  Dictionary<string,Stat> stats=new Dictionary<string,Stat>();
  bool saveEnabled=false;
- void Restore(){
- if(!File.Exists(db))return;
- foreach(string line in File.ReadLines(db)){
- var v=line.Split('\t');int n,h;
- if(v.Length!=6||!Safe(v[0])||!int.TryParse(v[1],out n)||!int.TryParse(v[2],out h)||h<1||n<h)continue;
- stats[v[0]]=new Stat{attempts=n,hits=h,last=v[3],speed=v[4],result=v[5]};
- }}
- string[] Winners(){return stats.OrderByDescending(x=>x.Value.last).ThenByDescending(x=>x.Value.hits).Select(x=>x.Key).ToArray();}
- void Record(ListViewItem row){
- if(!saveEnabled)return;
- bool ok=row.Tag is double;
- Stat s;if(!stats.TryGetValue(row.Text,out s)){if(!ok)return;stats[row.Text]=s=new Stat();}
- s.attempts++;s.result=row.SubItems[2].Text=="Skipped"?row.SubItems[1].Text:row.SubItems[2].Text;
- if(ok){s.hits++;s.last=DateTime.UtcNow.ToString("yyyy-MM-dd HH:mm:ss");s.speed=row.SubItems[4].Text;}
- try{
- Directory.CreateDirectory(Path.GetDirectoryName(db));
- string tmp=db+"."+Guid.NewGuid().ToString("N");
- File.WriteAllLines(tmp,stats.Select(x=>String.Join("\t",x.Key,x.Value.attempts.ToString(),x.Value.hits.ToString(),x.Value.last,x.Value.speed,x.Value.result)));
- if(File.Exists(db))File.Replace(tmp,db,null);else File.Move(tmp,db);
- }catch{history.Text="History (unsaved)";}
+ ComboBox scope=new ComboBox();
+ Label totals=new Label();
+ HashSet<string> prior=new HashSet<string>(),reliable=new HashSet<string>();
+ Dictionary<string,Stat> beforeWeb=new Dictionary<string,Stat>();
+ HashSet<string> successes=new HashSet<string>(),removed=new HashSet<string>();
+ int freshCount,overlap,savedCount,retryCount;
+ string oneTime;
+ string scopeName="Smart scan";
+ string[] fresh=new string[0];
+ bool unsaved;
+ static Dictionary<string,Stat> LoadHistory(string path){
+ var data=new Dictionary<string,Stat>();
+ if(new FileInfo(path).Length>16000000)throw new IOException("History file is too large.");
+ bool first=true,legacy=true;
+ foreach(var line in File.ReadLines(path)){
+ if(first){first=false;if(line==Header){legacy=false;continue;}}
+ if(String.IsNullOrWhiteSpace(line))continue;
+ var v=line.Split('\t');
+ if(v.Length!=(legacy?6:11)||!Safe(v[0])||data.ContainsKey(v[0]))throw new FormatException("Invalid or duplicate history row.");
+ Stat s=new Stat();
+ if(legacy){
+ double speed;
+ if(!double.TryParse(v[4].Replace(',','.'),System.Globalization.NumberStyles.Float,Inv,out speed))speed=0;
+ var date=DateTime.ParseExact(v[3],"yyyy-MM-dd HH:mm:ss",Inv);
+ s.file=RecordSet.Parse(new[]{v[1],v[2],"0",speed.ToString("R",Inv),date.Ticks.ToString(Inv)},0);
+ }else{s.file=RecordSet.Parse(v,1);s.page=RecordSet.Parse(v,6);}
+ if(s.Last.Ticks==0)throw new FormatException("Missing successful test.");
+ data.Add(v[0],s);
  }
+ return data;
+ }
+ static string LegacyPath{get{return Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"IranTest9-Data","history.tsv");}}
+ void Restore(){
+ if(File.Exists(db))stats=LoadHistory(db);
+ else if(File.Exists(LegacyPath)){
+ stats=LoadHistory(LegacyPath);Persist();
+ }
+ }
+ void WriteHistory(string path){
+ var tmp=path+"."+Guid.NewGuid().ToString("N")+".tmp";
+ try{
+ File.WriteAllLines(tmp,new[]{Header}.Concat(stats.Select(x=>x.Key+"\t"+x.Value.file.Pack()+"\t"+x.Value.page.Pack())));
+ if(File.Exists(path))File.Replace(tmp,path,null);else File.Move(tmp,path);
+ }finally{if(File.Exists(tmp))File.Delete(tmp);}
+ }
+ void Persist(){
+ if(!saveEnabled)return;
+ try{EnsureData();WriteHistory(db);unsaved=false;}
+ catch{unsaved=true;}
+ history.Text=unsaved?"History (unsaved)":"History ("+stats.Count+")";
+ }
+ double Priority(Stat s){
+ var m=s.For(web);
+ var age=Math.Max(0,(DateTime.UtcNow-(m.hits==0?s.Last:m.last)).TotalDays);
+ double performance=m.hits==0?0:web?1/(1+m.avg/5):m.avg/(500+m.avg);
+ return (m.Active(prefs.limit)?3:0)+(m.fail>=3?-2:0)+2*m.Rate+1/(1+age/7)+performance-m.fail*.18;
+ }
+ string[] Winners(){return stats.OrderByDescending(x=>Priority(x.Value)).ThenByDescending(x=>x.Value.Last).Select(x=>x.Key).ToArray();}
+ void Summary(){
+ totals.Text=scopeName+"    |    Fresh "+freshCount+"    Saved "+savedCount+"    Overlap "+overlap+"    Recovered "+successes.Count(k=>prior.Contains(k))+"    New "+successes.Count(k=>!prior.Contains(k))+"    Retried "+retryCount+"    Removed "+removed.Count;
+ }
+ string[] Plan(string proxy){
+ beforeWeb.Clear();successes.Clear();removed.Clear();retryCount=0;
+ prior=new HashSet<string>(stats.Keys);
+ reliable=new HashSet<string>(stats.Where(x=>new[]{x.Value.page,x.Value.file}.Any(m=>m.Active(prefs.limit)&&m.Rate>=.5&&m.fail<3)).Select(x=>x.Key));
+ bool single=proxy!="";
+ scopeName=single?"Single proxy":scope.Text;
+ var saved=single||scope.SelectedIndex==2?new string[0]:Winners();
+ var incoming=single||scope.SelectedIndex==1?new string[0]:fresh;
+ savedCount=saved.Length;freshCount=incoming.Length;
+ var list=single?new[]{proxy}:saved.Concat(incoming).Distinct().ToArray();
+ overlap=single?0:savedCount+freshCount-list.Length;
+ Summary();return list;
+ }
+ static bool TimedOut(string text){return Regex.IsMatch(text??"","timeout|timed[ _-]?out",RegexOptions.IgnoreCase);}
+ void Track(string key,bool website,bool pass,double value){
+ if(!saveEnabled||isTrusted||!Safe(key))return;
+ Stat s;bool existed=stats.TryGetValue(key,out s);
+ if(website){
+ if(!beforeWeb.ContainsKey(key))beforeWeb[key]=s==null?null:s.Copy();
+ var old=beforeWeb[key];s=old==null?null:old.Copy();
+ stats.Remove(key);removed.Remove(key);successes.Remove(key);
+ }
+ if(s==null&&!pass){
+ if(existed){Persist();Summary();}
+ return;
+ }
+ if(s==null)s=new Stat();
+ s.For(website).Add(pass,value);
+ if(pass)successes.Add(key);
+ if(s.Live(prefs.limit))stats[key]=s;
+ else{stats.Remove(key);removed.Add(key);}
+ Persist();Summary();
+ }
+ void Record(ListViewItem row){Track(row.Text,false,row.Tag is double,row.Tag is double?(double)row.Tag:0);}
  void ShowText(string heading,string text){
  using(var d=new Form{Text=heading,ClientSize=new Size(850,395),StartPosition=FormStartPosition.CenterParent}){
  d.Controls.Add(new TextBox{ReadOnly=true,Multiline=true,WordWrap=false,ScrollBars=ScrollBars.Both,Dock=DockStyle.Fill,Font=new Font("Consolas",10),Text=text});d.ShowDialog(this);}
  }
- string HistoryText(){
- var result=new StringBuilder("Proxy                     Passed / tries     Last pass UTC          KiB/s     Latest result\r\n");
- foreach(string key in Winners()){var s=stats[key];result.AppendFormat("{0,-26}{1,-19}{2,-23}{3,-10}{4}\r\n",key,s.hits+" / "+s.attempts,s.last,s.speed,s.result);}
- return result+"\r\nCounts start at the first successful portable test, across links. Links are never stored.\r\n"+db;
+ void HistoryWindow(){
+ if(busy)return;
+ if(!saveEnabled){MessageBox.Show("History is unavailable. Check the data folder and history.tsv before restarting.");return;}
+ string retest=null;
+ using(var f=new Form{Text="IranTest 10   /   Proxy history",Font=Font,ClientSize=new Size(1000,470),StartPosition=FormStartPosition.CenterParent,BackColor=Color.White,MinimumSize=new Size(850,420)}){
+ var grid=new ListView{View=View.Details,FullRowSelect=true,MultiSelect=false,HideSelection=false,Bounds=new Rectangle(16,54,968,310),Anchor=AnchorStyles.Left|AnchorStyles.Right|AnchorStyles.Top|AnchorStyles.Bottom};
+ string[] heads={"Proxy","Download","Avg KiB/s","Website","Avg sec","Last pass (UTC)","Fails D / W","Status"};
+ int[] sizes={216,115,89,115,81,150,95,84};
+ for(int i=0;i<heads.Length;i++)grid.Columns.Add(heads[i],sizes[i]);
+ var titleLabel=new Label{Bounds=new Rectangle(16,16,962,30),Font=new Font(Font,FontStyle.Bold),ForeColor=Color.Teal};
+ var hint=new Label{Bounds=new Rectangle(16,373,960,34),Anchor=AnchorStyles.Bottom|AnchorStyles.Left,Text="Passes / tests since first success. D = download, W = website. Retest uses the address in the main window."};
+ f.Controls.AddRange(new Control[]{grid,titleLabel,hint});
+ Action fill=()=>{
+ grid.BeginUpdate();grid.Items.Clear();
+ foreach(string key in Winners()){
+ var s=stats[key];var a=s.file;var b=s.page;
+ var current=s.For(web);int fail=current.fail;
+ string state=fail>=prefs.limit?"Inactive":fail>=3?"Unstable":fail>0?"Retry":current.tries==0?"Untested":current.hits<3?"New":current.Rate>=.85?"Excellent":current.Rate>=.5?"Good":"Mixed";
+ var item=new ListViewItem(new[]{key,a.Summary,a.hits==0?"—":a.avg.ToString("N1"),b.Summary,b.hits==0?"—":b.avg.ToString("F1"),s.Last.ToString("yyyy-MM-dd HH:mm"),a.fail+" / "+b.fail,state});
+ item.ForeColor=fail>=3?Color.Maroon:fail>0?Color.DarkGoldenrod:Color.Teal;grid.Items.Add(item);
+ }
+ grid.EndUpdate();titleLabel.Text=stats.Count+" saved proxies     /     "+(web?"Website":"Download")+" priority     /     Removal after "+prefs.limit+" consecutive failures per working mode";
+ };
+ Func<string> selected=()=>grid.SelectedItems.Count==1?grid.SelectedItems[0].Text:null;
+ int left=16;
+ Action<string,Action> add=(caption,action)=>{
+ var btn=new Button{Text=caption,Bounds=new Rectangle(left,416,122,36),Anchor=AnchorStyles.Bottom|AnchorStyles.Left};
+ left+=132;
+ btn.Click+=(sender,args)=>{try{action();}catch(Exception ex){MessageBox.Show(f,ex.Message,"History");}};
+ f.Controls.Add(btn);
+ };
+ add("Copy",()=>{var key=selected();if(key!=null)CopyText(key);else hint.Text="Select a proxy first.";});
+ add("Retest",()=>{var key=selected();if(key==null){hint.Text="Select a proxy first.";return;}
+ Uri u;if(!TryTarget(link.Text,web,out u)||web&&trusted.Checked){hint.Text="Enter a valid address in the main window and turn off trusted-only mode before retesting.";return;}
+ retest=key;f.Close();});
+ add("Remove",()=>{var key=selected();if(key==null)return;if(MessageBox.Show(f,"Remove "+key+" from history?","Remove proxy",MessageBoxButtons.YesNo)!=DialogResult.Yes)return;
+ stats.Remove(key);beforeWeb.Remove(key);Persist();fill();});
+ add("Clear all",()=>{if(MessageBox.Show(f,"Clear this copy's entire proxy history?","Clear history",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
+ stats.Clear();beforeWeb.Clear();Persist();fill();});
+ add("Import",()=>{using(var dlg=new OpenFileDialog{Filter="IranTest history (*.tsv)|*.tsv",Title="Import v9 or v10 history"}){
+ if(dlg.ShowDialog(f)!=DialogResult.OK)return;
+ var incoming=LoadHistory(dlg.FileName);int count=0;
+ foreach(var x in incoming)if(!stats.ContainsKey(x.Key)&&x.Value.Live(prefs.limit)){stats.Add(x.Key,x.Value);beforeWeb.Remove(x.Key);count++;}
+ Persist();fill();hint.Text="Imported "+count+" proxies. Existing rows were kept. Skipped "+(incoming.Count-count)+".";
+ }});
+ add("Export",()=>{using(var dlg=new SaveFileDialog{Filter="IranTest history (*.tsv)|*.tsv",FileName="IranTest10-history.tsv"}){
+ if(dlg.ShowDialog(f)!=DialogResult.OK)return;
+ WriteHistory(dlg.FileName);hint.Text="Saved "+stats.Count+" proxy records. Keep backups private.";
+ }});
+ add("Close",()=>f.Close());
+ fill();f.ShowDialog(this);
+ }
+ if(retest!=null){oneTime=retest;run.PerformClick();oneTime=null;}
+ }
+
+ void ScopeHint(){
+ totals.Text=!saveEnabled?"History unavailable. Check the data folder and history.tsv.":unsaved?"History could not be saved. Check folder permissions.":scope.SelectedIndex==1?"Saved proxies only. No public lists will be fetched.":scope.SelectedIndex==2?"Current source lists only. Successful proxies will still be saved.":"Saved proxies first, then fresh entries. Overlapping proxies are checked once.";
  }
  async Task Discover(){
  sources.Text="Loading lists...";var feeds=Feeds().ToArray();
@@ -643,11 +812,11 @@ class Check:Form {
  Func<Task> worker=async()=>{while(!stop&&queue.Count>0){var f=queue.Dequeue();await Task.Run(()=>ReadFeed(f));if(IsDisposed)return;sources.Text="Sources processed: "+(++finished)+" / "+feeds.Length;}};
  await Task.WhenAll(Enumerable.Range(0,4).Select(i=>worker()));
  if(IsDisposed)return;
- var fresh=feeds.SelectMany(f=>f.entries).Distinct().ToArray();
+ fresh=feeds.SelectMany(f=>f.entries).Distinct().ToArray();
  report="Source                     Pages    Unique    Status\r\n"+String.Join("\r\n",feeds.Select(f=>String.Format("{0,-27}{1,-9}{2,-10}{3}",f.name,f.pages,f.entries.Count,f.status)))+
  "\r\n\r\n"+fresh.Length+" distinct protocol/IP/port entries. "+(feeds.Sum(f=>f.entries.Count)-fresh.Length)+" overlaps between sources.\r\nOnly linked HTML pages are followed. Dynamic pages may yield no entries.";
- if(!stop&&(fresh.Length>0||cached==null))cached=fresh;
- sources.Text=stop?"Refresh stopped. Previous lists kept.":fresh.Length>0?fresh.Length+" distinct fresh entries. See Sources for counts and errors.":"No fresh entries. Using history, saved proxies and any previous list.";
+ if(stop)fresh=new string[0];
+ sources.Text=stop?"Refresh stopped. History kept.":fresh.Length>0?fresh.Length+" distinct fresh entries. See Sources for counts and errors.":"No fresh entries. Smart scan can still use history.";
  }
  string AllWorking(){return String.Join("\r\n",table.Items.Cast<ListViewItem>().Where(r=>r.Tag is double).Select(r=>r.Text));}
  void Setup(){
@@ -656,9 +825,9 @@ class Check:Form {
  all.Click+=(s,e)=>{string text=AllWorking();if(text.Length>0)CopyText(text);else MessageBox.Show("No working results in this scan yet.");};
  ClientSize=new Size(904,590);refresh.SetBounds(18,543,164,32);refresh.Text="Refresh lists";details.SetBounds(192,543,150,32);details.Text="Sources";history.SetBounds(352,543,190,32);history.Text="History";
  Controls.AddRange(new Control[]{refresh,details,history});
- try{EnsureData();Restore();saveEnabled=true;}catch{history.Text="History unavailable";}
+ try{EnsureData();saveEnabled=true;Restore();if(!unsaved)history.Text="History ("+stats.Count+")";}catch{saveEnabled=false;history.Text="History unavailable";}
  details.Click+=(s,e)=>ShowText("Import report",report);
- history.Click+=(s,e)=>ShowText("Previously successful proxies",HistoryText());
+ history.Click+=(s,e)=>HistoryWindow();
  refresh.Click+=async(s,e)=>{
  if(busy)return;busy=true;stop=false;mode.Enabled=demo.Enabled=refresh.Enabled=false;run.Text="Stop";
  try{await Discover();}finally{busy=false;if(!IsDisposed){mode.Enabled=demo.Enabled=refresh.Enabled=run.Enabled=true;run.Text="Start scan";}}
@@ -672,23 +841,23 @@ class Check:Form {
  return !website || (u.IsDefaultPort && !u.Host.TrimEnd('.').EndsWith(".local") && !u.Host.TrimEnd('.').EndsWith(".localhost"));
  }
  async Task Run(){
- Uri u;string proxy=custom.Text.Trim().ToLowerInvariant();
+ Uri u;string proxy=oneTime??custom.Text.Trim().ToLowerInvariant();
  if(!TryTarget(link.Text,web,out u)){
  note.Text=web?"Enter a public domain or HTTPS website, such as example.com, without credentials or a custom port.":"Use a public HTTPS file link without credentials.";return;
  }
  if(web)link.Text=u.AbsoluteUri;
  if(proxy!=""&&!Safe(proxy)){note.Text="Use a supported protocol followed by ://IP:port or leave blank.";return;}
- isTrusted=web&&trusted.Checked;if(isTrusted&&proxy==""){note.Text="Trusted mode requires your own proxy. No public lists were contacted.";return;} mode.Enabled=trusted.Enabled=geo.Enabled=demo.Enabled=false;busy=true;stop=false;run.Text="Stop";refresh.Enabled=copy.Enabled=link.Enabled=custom.Enabled=false;
+ bool nextTrusted=web&&trusted.Checked;if(nextTrusted&&proxy==""){note.Text="Trusted mode requires your own proxy. No public lists were contacted.";return;} history.Enabled=scope.Enabled=mode.Enabled=trusted.Enabled=geo.Enabled=demo.Enabled=false;busy=true;stop=false;run.Text="Stop";refresh.Enabled=copy.Enabled=link.Enabled=custom.Enabled=false;
  try{
  probe=Probe;settings.Enabled=speed.Enabled=browserBox.Enabled=false;if(web&&!await PrepareBrowser())return;
  string[] list={proxy};
  if(proxy==""){
- await Discover();if(stop||IsDisposed)return;
- list=Winners().Concat(cached??new string[0]).Distinct().ToArray();
- }else sources.Text="Single proxy test";
- table.Items.Clear();progress.Value=0; if(web)await WebBatch(u.AbsoluteUri,list,geo.Checked);else await Batch(u.AbsoluteUri,list);
+ if(scope.SelectedIndex!=1)await Discover();else sources.Text="Using saved history. No lists requested.";if(stop||IsDisposed)return;
+ }else sources.Text="Single proxy test   /   "+proxy;
+ if(proxy==""&&(scope.SelectedIndex==1?stats.Count==0:fresh.Length==0&&(scope.SelectedIndex==2||stats.Count==0))){ScopeHint();note.Text=scope.SelectedIndex==1?"No saved proxies. Run a Smart scan or import history.":"No proxies to check. See Sources for details.";return;}
+ isTrusted=nextTrusted;list=Plan(proxy);table.Items.Clear();progress.Value=0; if(web)await WebBatch(u.AbsoluteUri,list,geo.Checked);else await Batch(u.AbsoluteUri,list);
  }catch(Exception ex){if(!IsDisposed)note.Text=ex.Message;}
- finally{busy=false;if(!IsDisposed){settings.Enabled=true;speed.Enabled=browserBox.Enabled=web;pause.Enabled=false;PauseScan(false);run.Text="Start scan";refresh.Enabled=run.Enabled=link.Enabled=custom.Enabled=true;copy.Enabled=table.Items.Count>0;mode.Enabled=trusted.Enabled=geo.Enabled=demo.Enabled=true;Actions();}}
+ finally{busy=false;if(!IsDisposed){settings.Enabled=true;speed.Enabled=browserBox.Enabled=web;pause.Enabled=false;PauseScan(false);run.Text="Start scan";refresh.Enabled=run.Enabled=link.Enabled=custom.Enabled=true;copy.Enabled=table.Items.Count>0;history.Enabled=scope.Enabled=mode.Enabled=trusted.Enabled=geo.Enabled=demo.Enabled=true;Actions();}}
  }
  ComboBox mode=new ComboBox();
  bool web{get{return mode.SelectedIndex==1;}}
@@ -716,7 +885,7 @@ class Check:Form {
  }
  [System.Runtime.InteropServices.DllImport("user32.dll",CharSet=System.Runtime.InteropServices.CharSet.Unicode,EntryPoint="SendMessageW")] static extern IntPtr Cue(IntPtr hwnd,int message,IntPtr flag,string value);
  void SetupWeb(){
- ClientSize=new Size(904,690);Text="IranTest 9.1   /   Download and website checks";
+ ClientSize=new Size(904,690);Text="IranTest 10   /   Download and website checks";
   other.SetBounds(18,640,133,34);other.Text="Browser info";
  var info=new Label{Text="Opening a browser makes a new connection.",Bounds=new Rectangle(465,646,426,46)};
  Controls.AddRange(new Control[]{other,info});
@@ -732,16 +901,16 @@ class Check:Form {
  demo.SetBounds(753,543,132,32);demo.Text="Local test";
  Controls.AddRange(new Control[]{mode,preview,saveRef,launch,trusted,geo,demo});
  geo.Checked=true; trusted.CheckedChanged+=(a,b)=>{if(trusted.Checked)geo.Checked=false;};
- mode.SelectedIndexChanged+=(a,b)=>{speed.Enabled=browserBox.Enabled=web;
+ mode.SelectedIndexChanged+=(a,b)=>{ScopeHint();speed.Enabled=browserBox.Enabled=web;
  table.Items.Clear();table.Columns.Clear();ReleasePages();progress.Value=0;copy.Enabled=false;
  int i=0;var widths=web?new[]{197,105,50,59,46,91,291}:new[]{206,166,200,105,72,93};
  foreach(string name in (web?webTitle:title).Split('|'))table.Columns.Add(name.Trim(),widths[i++]);
  Cue(link.Handle,0x1501,new IntPtr(1),web?"Website (example.com or https://example.com)":"Direct HTTPS file link");
- foot.Text=web?"Public proxies are for public browsing only. Never enter passwords or bank details. Country via Cloudflare.":"File samples discarded. Download history contains proxy results only.";
+ foot.Text=web?"Public proxies are for public browsing only. Never enter passwords or bank details. Country via Cloudflare.":"File samples discarded. Proxy history stores results without addresses of tested files or sites.";
  note.Text=web?"Quick HTTPS check, then a browser preview. Select a row to inspect the result.":"Four parallel checks. Each valid sample starts its own GET immediately.";
  sources.Text=web?"Use a trusted private proxy for sensitive sites. No forms are filled or submitted by the tester.":"Lists refresh on each full scan.";
  foreach(var c in new Control[]{preview,saveRef,launch,trusted,geo,info,other,read,pause})c.Visible=web;
- history.Text="Download history";Actions();
+ Actions();
  };
  mode.SelectedIndex=0;
  table.SelectedIndexChanged+=(a,b)=>Actions();
@@ -781,6 +950,7 @@ class Check:Form {
  foreach(string choice in new[]{"Looks ready","Partial","Restricted","Review"}){
  var mark=new Button{Text=choice,Width=132,Height=34};
  mark.Click+=(sender,args)=>{
+ if(w.state!=choice)Track(row.Text,true,choice=="Looks ready",w.seconds);
  w.state=choice;w.why="Manual / "+w.automatic+" / "+w.original;row.SubItems[1].Text=choice;row.SubItems[6].Text=w.why;
  row.Tag=choice=="Looks ready"?(object)(1/Math.Max(.001,w.seconds)):null;
  row.ForeColor=choice=="Looks ready"?Color.Teal:choice=="Restricted"?Color.Maroon:Color.DarkGoldenrod;
@@ -929,6 +1099,7 @@ class Check:Form {
  var pending=new Queue<string>(inputs);
  var ready=new Queue<KeyValuePair<string,WebResult>>();
  int producers=connections;
+ var retried=new HashSet<string>();
  quickActive=renderActive=waiting=0;
  Func<Task> screen=async()=>{
  try{
@@ -941,6 +1112,16 @@ class Check:Form {
  catch(Exception ex){w=new WebResult{state="Failed",why=ex.Message};}
  finally{quickActive--;}
  if(stopping())return;
+ if(!stopping()&&reliable.Contains(key)&&TimedOut(w.why)&&retried.Add(key)){
+ retryCount++;Summary();stage(key,"Retrying");
+ while(!stopping()&&isPaused())await Task.Delay(60);
+ if(stopping())return;
+ quickActive++;
+ try{w=await Task.Run(()=>first(key));}
+ catch(Exception ex){w=new WebResult{state="Failed",why=ex.Message};}
+ finally{quickActive--;}
+ if(stopping())return;
+ }
  if(w.status=="200"&&w.why==""){ready.Enqueue(new KeyValuePair<string,WebResult>(key,w));waiting=ready.Count;stage(key,"Waiting");}
  else finish(key,w);
  }
@@ -956,6 +1137,17 @@ class Check:Form {
  catch(Exception ex){w=new WebResult{state="Failed",why=ex.Message};}
  finally{renderActive--;}
  if(stopping()){if(w.live!=null){w.live.Dispose();Interlocked.Exchange(ref retained,0);}return;}
+ if(w.state=="Failed"&&reliable.Contains(pair.Key)&&TimedOut(w.why)&&retried.Add(pair.Key)){
+ retryCount++;Summary();stage(pair.Key,"Retrying");
+ if(w.live!=null){w.live.Dispose();Interlocked.Exchange(ref retained,0);}
+ while(!stopping()&&isPaused())await Task.Delay(60);
+ if(stopping())return;
+ renderActive++;
+ try{w=await Task.Run(()=>second(pair.Key,new WebResult{status="200",key=pair.Value.key}));}
+ catch(Exception ex){w=new WebResult{state="Failed",why=ex.Message};}
+ finally{renderActive--;}
+ if(stopping()){if(w.live!=null){w.live.Dispose();Interlocked.Exchange(ref retained,0);}return;}
+ }
  finish(pair.Key,w);
  }};
  await Task.WhenAll(Enumerable.Range(0,connections).Select(i=>screen()).Concat(Enumerable.Range(0,renders).Select(i=>display())));
@@ -976,6 +1168,7 @@ class Check:Form {
  (p,stage)=>{rows[p].SubItems[1].Text=stage;WebProgress();},
  (p,w)=>{
  var row=rows[p];
+ Track(p,true,w.state=="Looks ready",w.seconds);
  w.automatic=w.state;w.original=w.why;results[row]=w;
  var values=new[]{w.state,w.status,w.seconds==0?"-":w.seconds.ToString("F1")+"s",w.country,w.engine+(w.live!=null?" view":""),w.why};
  for(int i=0;i<values.Length;i++)row.SubItems[i+1].Text=values[i];
@@ -1076,9 +1269,54 @@ class Check:Form {
  w.Judge("Home","",1,2,false,"page");if(w.state!="Partial")Environment.Exit(33);w.Judge(new string((char)65,150),"Home",8,1,true,"");if(w.state!="Looks ready"||!w.why.Contains("resource"))Environment.Exit(34);
  }
 
+ void HistoryTests(){
+ const string a="socks5://1.2.3.4:1080",b="http://9.9.9.9:8080",c="http://8.8.8.8:80";
+ File.WriteAllText(db,a+"\t4\t3\t2025-01-02 12:00:00\t140.5\tOK\n");
+ Restore();if(stats[a].file.hits!=3)throw new Exception("legacy");
+ prefs.limit=5;fresh=new[]{a,b};scope.SelectedIndex=0;
+ if(Plan("").Length!=2||overlap!=1||!reliable.Contains(a))throw new Exception("merge");
+ Track(c,true,true,4);Track(c,true,true,4);
+ if(stats[c].page.hits!=1)throw new Exception("duplicate");
+ Track(c,true,false,4);if(LoadHistory(db).ContainsKey(c))throw new Exception("revoke");
+ Track(c,true,true,4);
+ Track(a,true,true,2);
+ for(int i=0;i<5;i++)Track(a,false,false,0);
+ if(!stats.ContainsKey(a)||stats[a].file.fail!=5)throw new Exception("other mode");
+ scope.SelectedIndex=1;if(Plan("").Length!=2)throw new Exception("saved");
+ scope.SelectedIndex=2;if(Plan("").Contains(c))throw new Exception("fresh");
+ scope.SelectedIndex=0;if(Plan("").Length!=3)throw new Exception("old");
+ for(int i=0;i<4;i++){Plan("");Track(a,true,false,0);}
+ Plan("");Track(a,true,true,4);
+ if(stats[a].page.fail!=0||stats[a].page.avg!=3)throw new Exception("reset");
+ for(int i=0;i<5;i++){Plan("");Track(a,true,false,0);}
+ if(stats.ContainsKey(a)||LoadHistory(db).ContainsKey(a))throw new Exception("expiry");
+ Track(a,true,true,3);if(stats[a].page.hits!=3)throw new Exception("manual");
+ stats.Clear();Restore();if(stats.Count!=2)throw new Exception("restore");
+ isTrusted=true;Track(b,true,true,2);isTrusted=false;if(stats.ContainsKey(b))throw new Exception("private");
+ int attempts=0,finished=0;
+ Plan("");
+ var t=Pipeline(new[]{c},1,1,()=>false,()=>false,key=>new WebResult{why=++attempts==1?"Timeout (28)":"net::ERR_TIMED_OUT",state="Failed"},(key,res)=>res,(key,stage)=>{},(key,res)=>finished++);
+ while(!t.IsCompleted){Application.DoEvents();Thread.Sleep(1);}t.GetAwaiter().GetResult();
+ if(attempts!=2||finished!=1||retryCount!=1)throw new Exception("retry");
+ attempts=finished=0;Plan("");
+ t=Pipeline(new[]{c},1,1,()=>false,()=>false,key=>new WebResult{status="200"},(key,res)=>new WebResult{state=++attempts==1?"Failed":"Looks ready",why="net::ERR_TIMED_OUT"},(key,stage)=>{},(key,res)=>finished++);
+ while(!t.IsCompleted){Application.DoEvents();Thread.Sleep(1);}t.GetAwaiter().GetResult();
+ if(attempts!=2||finished!=1||retryCount!=1)throw new Exception("browser retry");
+ attempts=0;Plan("");int start=stats[a].file.tries;
+ probe=(url,proxy,range,row)=>{attempts++;return new[]{"-","0","0","-","Timeout (0 bytes)"};};
+ SynchronizationContext.SetSynchronizationContext(new WindowsFormsSynchronizationContext());t=Batch("",new[]{a});while(!t.IsCompleted){Application.DoEvents();Thread.Sleep(1);}t.GetAwaiter().GetResult();
+ if(attempts!=1||retryCount!=0||stats[a].file.tries!=start+1||done!=1)throw new Exception("unstable retry");
+ table.Items.Clear();attempts=0;Plan("");
+ SynchronizationContext.SetSynchronizationContext(new WindowsFormsSynchronizationContext());t=Batch("",new[]{c});while(!t.IsCompleted){Application.DoEvents();Thread.Sleep(1);}t.GetAwaiter().GetResult();
+ if(attempts!=2||retryCount!=1||stats[c].file.tries!=1||done!=1)throw new Exception("file retry");
+ table.Items.Clear();
+ prefs.limit=1;Plan("");Track(c,true,false,0);if(stats.ContainsKey(c))throw new Exception("custom limit");
+ prefs.limit=5;
+ stats.Clear();File.Delete(db);fresh=new string[0];Plan("");
+ }
  public static void Tests(){PolicyTests();
  Uri site;
- foreach(var host in new[]{"google.com","www.google.com","sub.example.org/path?x=1#top","ajums.ac.ir/"})
+ foreach(var host in new[]{"example.com","www.example.com","sub.example.org/path?x=1#top","example.org/"})
  if(!TryTarget(" "+host+" ",true,out site)||site.AbsoluteUri!=new Uri("https://"+host).AbsoluteUri)Environment.Exit(50);
  foreach(var bad in new[]{"","bad name.com","localhost","site.local","host.localhost","127.0.0.1","http://example.org","user@example.org","https://user:pass@example.org","example.org:8080","https://example.org:8080","ftp://example.org","//example.org"})
  if(TryTarget(bad,true,out site))Environment.Exit(51);
@@ -1101,7 +1339,7 @@ class Check:Form {
  if(Decode("1.2.3.4:80\n127.0.0.1:8080","https").Single()!="https://1.2.3.4:80"||Decode("SOCKS4://1.2.3.4:1080","uri").Count()!=1||Decode("<td>1.2.3.4</td><td>1080</td><td>SOCKS5</td>","html").Count()!=1)Environment.Exit(12);
  if(Pages("<a href='?page=2'>2</a><a href='https://invalid.example/'>3</a>",new Uri("https://proxyhub.me/en/ir-free-proxy-list.html")).Count()!=1)Environment.Exit(13);
  ui.TestParallel();System.Threading.SynchronizationContext.SetSynchronizationContext(new WindowsFormsSynchronizationContext());ui.db=Path.Combine(Path.GetTempPath(),Guid.NewGuid().ToString("N")+".tsv");
- ui.stats.Clear();ui.saveEnabled=true;
+ ui.stats.Clear();ui.saveEnabled=true;ui.HistoryTests();SynchronizationContext.SetSynchronizationContext(new WindowsFormsSynchronizationContext());
  var calls=new List<string>();
  string[] servers={"timeout1","timeout2","fast","slow","normal","invalid","last"};
  ui.probe=(url,proxy,range,row)=>{
@@ -1116,7 +1354,7 @@ class Check:Form {
  job.GetAwaiter().GetResult();
  if(ui.done!=7||ui.passed!=4||ui.skipped!=3||calls.Count!=4||calls.Any(x=>x.StartsWith("timeout")||x=="invalid"))Environment.Exit(10);
   if(ui.AllWorking().Split(new[]{"\r\n"},StringSplitOptions.None).Length!=4)Environment.Exit(14);
- var rr=new ListViewItem(new[]{"socks5://1.2.3.4:1080","206","200","10485760","100","Yes"});rr.Tag=100.0;ui.Record(rr);rr.Tag=null;ui.Record(rr);ui.stats.Clear();ui.Restore();if(ui.stats.Count!=1||ui.stats[rr.Text].attempts!=2||ui.stats[rr.Text].hits!=1)Environment.Exit(15);
+ var rr=new ListViewItem(new[]{"socks5://1.2.3.4:1080","206","200","10485760","100","Yes"});rr.Tag=100.0;ui.Record(rr);rr.Tag=null;ui.Record(rr);ui.stats.Clear();ui.Restore();if(ui.stats.Count!=1||ui.stats[rr.Text].file.tries!=2||ui.stats[rr.Text].file.hits!=1)Environment.Exit(15);
  File.Delete(ui.db);
  if(ui.table.Items[0].Text!="fast"||ui.table.Items[1].Text!="last"||ui.table.Items[3].Text!="slow")Environment.Exit(11);
  ui.saveEnabled=false;ui.table.Items.Clear();ui.stats.Clear();
