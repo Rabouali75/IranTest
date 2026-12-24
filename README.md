@@ -1,12 +1,14 @@
-# IranTest 10.3
+# IranTest 10.4
 
-**[Download IranTest10.zip for Windows](https://github.com/Rabouali75/IranTest/releases/download/v10.3/IranTest10.zip)** · [Release notes](https://github.com/Rabouali75/IranTest/releases/tag/v10.3)
+**[Download IranTest10.zip for Windows](https://github.com/Rabouali75/IranTest/releases/download/v10.4/IranTest10.zip)** · [Release notes](https://github.com/Rabouali75/IranTest/releases/tag/v10.4)
 
 Extract the ZIP into a writable folder and run `IranTest10.exe`. No installer or compiler is needed. The **Code > Download ZIP** menu contains source files only.
 
 IranTest is a portable Windows app for checking whether a public HTTPS page or download works through a proxy listed in Iran. A server can return HTTP 200 and still show a location restriction in Persian. IranTest renders the page, checks its visible content and lets you review a screenshot before opening a browser.
 
 > **Use public links only.** A full scan requests the same URL through many third-party proxies. Never use public proxies for banking, sign-ins, private files or links containing access tokens. Keep certificate checks enabled. Use only services and proxies you have permission to use.
+
+[Previous Windows release (v10.3)](https://github.com/Rabouali75/IranTest/releases/tag/v10.3)
 
 ## Quick start
 
@@ -31,19 +33,25 @@ Starting with 10.3, both Website and Download can read 19 feeds from 10 provider
 
 **Upgrading from an earlier 10.x release** — Close IranTest and extract the release ZIP beside your existing `IranTest10-Data` folder. Replace the program files to retain your history and settings.
 
-## Scan modes and history
+## Separate histories in 10.4
+
+Switch between **Website** and **Download** to see the corresponding history. Each mode selects, ranks, retries and removes its own saved proxies. A proxy needs a successful normal GET to join Download history. Passing the range check alone is insufficient.
+
+Both histories use the existing `history.tsv` file. Older results appear automatically in the modes where they passed. Import, export, remove and clear affect only the selected mode. Export each mode separately to back up both. **Reset personal data** clears both histories.
+
+## Scan modes
 
 | Mode | What gets checked |
 | --- | --- |
-| Smart scan (default) | Saved proxies first, then current lists and eligible cached additions. Overlaps are checked once. |
-| History only | Saved proxies without fetching public lists. |
+| Smart scan (default) | Saved proxies for the selected mode first, then current lists and eligible cached additions. Overlaps are checked once. |
+| History only | Saved proxies for this mode without fetching public lists. |
 | Fresh only | Current public lists, including any saved proxies still listed. |
 
 **Refresh lists** leaves saved history intact. Open **History** to copy, retest, remove, import or export entries. Enter a target in the main window before retesting. Keep exported files private.
 
 IranTest tracks download and website results separately. The selected mode determines priority using past success, speed and recency. A manual website assessment replaces the automatic result for that scan. A timeout on a reliable saved proxy gets one extra try. Both attempts count as a single result.
 
-The default cleanup threshold is five consecutive failures, adjustable from 1 to 30 in **Settings**. A pass resets the streak for that mode. IranTest removes an entry when all modes it previously passed reach the threshold. Fresh lists can bring it back.
+The default cleanup threshold is five consecutive failures, adjustable from 1 to 30 in **Settings**. A pass resets the streak for that mode. Reaching the threshold removes the entry only from the affected mode. Fresh lists can bring it back.
 
 **Upgrading from v9.1** — Place the executable next to your existing `IranTest9-Data` folder before first use, or use **History > Import** to select its `history.tsv`. The app imports successful proxy records and leaves the original file alone.
 
@@ -74,13 +82,15 @@ In **Settings**, Auto tries the Windows HTTPS browser when recognized. IranTest 
 
 ## Download checks
 
+The scan time estimate updates every second after list collection. It uses elapsed time and completed checks, so slow transfers and retries can change the estimate.
+
 Four workers request a 256 KiB sample. Each eligible response immediately triggers a normal GET capped at 10 MiB. IranTest compares the first 64 KiB when available and checks reported sizes. Smaller complete files can pass. Samples are discarded. **Copy all working** copies the passing proxies in speed order.
 
 A successful sample cannot establish full-file integrity, future availability or the speed of a long transfer.
 
 ## Data and sharing
 
-**Browser info** shows browsers detected on the computer running the app. A new copy in a clean folder starts with empty history. Proxy history stores endpoints and performance statistics without target URLs or website preferences. Trusted-only website checks stay out of shared history.
+**Browser info** shows browsers detected on the computer running the app. A new copy in a clean folder starts with empty history. Proxy history stores endpoints and performance statistics without target URLs or website preferences. Trusted-only website checks stay out of Website history.
 
 Preferences, source caches, proxy history, reference layouts and interactive browser profiles live in `IranTest10-Data` beside the executable. Profiles can contain cookies and history. Temporary browser profiles use Windows Temp with best-effort cleanup. Close interactive windows before using **Settings > Reset personal data**. Share the original release ZIP and keep your data folder private.
 

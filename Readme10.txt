@@ -1,9 +1,15 @@
-IranTest 10.3 for Windows
+IranTest 10.4 for Windows
 
-Upgrade from 10.0, 10.1 or 10.2
-Close the older application. Extract into a new writable folder and use History > Import to select the old IranTest10-Data\history.tsv, or replace the four program files beside your existing IranTest10-Data folder to keep settings and history. The executable is still named IranTest10.exe. The title bar shows 10.3.
+Upgrade from 10.0 through 10.3
+Close the older application. Extract into a new writable folder and use History > Import to select the old IranTest10-Data\history.tsv, or replace the four program files beside your existing IranTest10-Data folder to keep settings and history. The executable is still named IranTest10.exe. The title bar shows 10.4.
 
-Automatic sources in 10.3
+Changes in 10.4
+Switch between Download and Website to see the saved proxies for that mode. Each mode ranks, retries and removes its own entries. A successful 256 KiB range check alone cannot qualify a download. The normal GET must also pass the content and size checks for 10 MiB or a complete smaller file.
+Both histories remain in history.tsv for compatibility. Existing results appear in their respective modes automatically. Remove, Clear all, Import and Export apply only to the selected mode. Export separately in each mode to back up both histories. Reset personal data still resets both.
+Smart scan can rediscover an endpoint in the public lists even if it is only saved in the other mode. History only never adds public listings.
+The download ETA estimates scan time from completed proxy checks and elapsed time. It starts after list collection and updates every second. Slow GETs, retries and timeouts can change the estimate.
+
+Automatic sources
 Smart scan, Fresh only and Refresh lists now include 19 feeds from 10 providers. No keys or sign-in are required. The new sources use public files hosted on GitHub. All five depend on access to raw.githubusercontent.com. A failed feed leaves the others running. Smart scan can use a previous list for up to 24 hours.
 
 Databay provides separate Iran HTTP, SOCKS4 and SOCKS5 lists. ProxyScrape provides an Iran list with protocols. Hproxy and Monosans provide global JSON lists filtered locally by country code IR. Free Proxy Health provides Iran JSON. The app skips rows in that feed with a specific threat flag, accepting absent, unknown or none. This filter applies only to that feed. Another provider can independently list the same endpoint. No public proxy is guaranteed safe.
@@ -35,16 +41,16 @@ A 403 means the provider refused access. A 404 means the page was not found. Nei
 Extract the entire ZIP into a new writable folder and run IranTest10.exe. No installation or desktop shortcut is required. The Windows build uses .NET Framework 4.8 and the system curl.exe. Website checks require a compatible Chromium browser.
 
 Scan modes
-Smart scan tests saved proxies first, followed by fresh entries. Duplicate protocol, IP and port combinations are checked once. History only skips public lists. Fresh only checks the new lists. All three update history. Refresh lists by itself does not test proxies or clear history. A single proxy overrides the scan mode. Trusted-only website checks are excluded from shared history.
+Smart scan tests saved proxies first, followed by fresh entries. Duplicate protocol, IP and port combinations are checked once. History only skips public lists. Fresh only checks the new lists. All three update history. Refresh lists by itself does not test proxies or clear history. A single proxy overrides the scan mode. Trusted-only website checks are excluded from website history.
 
 Upgrade and backup
 Place IranTest10.exe beside the existing IranTest9-Data folder before first use. V10 reads history.tsv if its own history does not exist. You can also use History > Import and choose the previous history.tsv. Existing records take priority. Legacy speed starts from the last successful speed because v9 did not keep an average. Use Export to back up your statistics. Keep backups private.
 
 History
-Download and Website have separate pass rates, average speed or render time and failure streaks. New proxies enter history on the first pass, including manual Looks ready. A manual decision replaces the original assessment for that scan. Shared history stores no destination URLs or domain preferences. Optional saved reference layouts and browser profiles are separate.
+Download and Website have separate pass rates, average speed or render time and failure streaks. New proxies enter history on the first pass, including manual Looks ready. A manual decision replaces the original assessment for that scan. The local file stores no destination URLs or domain preferences. Optional saved reference layouts and browser profiles are separate.
 Priority considers past performance, recency, success rate and consecutive failures. Status reflects the selected mode. Live counts show overlap between saved and fresh lists, saved proxies that passed, new successes, retries and removals. See Sources for overlaps among providers.
-Saved proxies with at least 50% success and fewer than three consecutive failures in an active mode get one extra try on timeout. A retry counts as part of the same test. Cancelled checks do not count.
-Three consecutive failures lower priority. Settings lets you choose 1 to 30 consecutive failures before a mode becomes inactive, default 5. Success resets that mode. The app removes a proxy when every mode in which it has ever passed is inactive. A site restriction or incompatible file can also cause a failed check. Removal is local. A fresh listing can qualify again.
+Saved proxies with at least 50% success and fewer than three consecutive failures in the selected mode get one extra try on timeout. A retry counts as part of the same test. Cancelled checks do not count.
+Three consecutive failures lower priority. Settings lets you choose 1 to 30 consecutive failures before a mode becomes inactive, default 5. Success resets that mode. The app removes the entry only from the mode that reached the threshold. A site restriction or incompatible file can also cause a failed check. Removal is local. A fresh listing can qualify again.
 Enter a target first, then use History > Retest to check one row. Remove and Clear all affect saved history only.
 
 Website mode
