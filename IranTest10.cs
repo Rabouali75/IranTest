@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.IO;
 using System.Net;
 using System.Drawing;
@@ -111,7 +111,7 @@ class BrowserSession:IDisposable {
  public static string Brave(){return new[]{Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86)}.Select(p=>Path.Combine(p,@"BraveSoftware\Brave-Browser\Application\brave.exe")).FirstOrDefault(File.Exists);}
  public static string Edge(){return new[]{Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86),Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles)}.Select(p=>Path.Combine(p,@"Microsoft\Edge\Application\msedge.exe")).FirstOrDefault(File.Exists);}
  public static string Flags(string path,string proxy){
- return "--user-data-dir=\""+path+"\" --no-first-run --no-default-browser-check --disable-background-networking --disable-sync --disable-quic --disable-extensions --force-webrtc-ip-handling-policy=disable_non_proxied_udp --proxy-server=\""+proxy+"\" ";
+ return "--user-data-dir=\""+path+"\" --no-first-run --no-default-browser-check --disable-background-networking --disable-sync --disable-quic --disable-extensions --force-webrtc-ip-handling-policy=disable_non_proxied_udp "+(proxy==""?"":"--proxy-server=\""+proxy+"\" ");
  }
  readonly JavaScriptSerializer json=new JavaScriptSerializer{MaxJsonLength=8000000};
  ClientWebSocket ws=new ClientWebSocket();CancellationTokenSource timeout=new CancellationTokenSource(30000);
@@ -173,6 +173,80 @@ class BrowserSession:IDisposable {
  J result=(J)Call("Runtime.evaluate",new{expression=code,returnByValue=true})["result"];
  if(!result.ContainsKey("value"))throw new Exception("Page changing");
  return (J)result["value"];
+ }
+ // Read only the provider's displayed table. Never follow a cross-site pager.
+ public static string Refusal(string title){
+ return Regex.IsMatch(title??"", @"(?i)just a moment|verify (?:that )?you are human|attention required|checking your browser|security verification")?"403 Security challenge detected":"403 Access denied";
+ }
+ public int advertised,visibleRows;
+ public string WalkList(string url,Func<bool> stopped,Func<string,int> accept){
+ var root=new Uri(url);
+ bool fixture=root.Scheme=="data";
+ if(!fixture&&(root.Scheme!="https"||!root.IsDefaultPort||!(root.Host=="proxyhub.me"||root.Host=="proxy5.net")))throw new ArgumentException();
+ timeout.CancelAfter(45000);
+ var nav=Call("Page.navigate",new{url=url});
+ if(Str(nav,"errorText")!="")return "Browser navigation failed";
+ var seen=new HashSet<string>();
+ const string read=@"(()=>{
+ const rows=[...document.querySelectorAll('table tr')].filter(r=>r.getClientRects().length&&/\d+\.\d+\.\d+\.\d+/.test(r.innerText));
+ const total=(document.body?.innerText||'').match(/entries out of\s+([\d,]+)/i);
+ return {title:document.title.slice(0,200),total:total?total[1].replace(/,/g,''):'',url:location.href,table:rows.map(r=>[...r.cells].map(c=>c.innerText.trim()).join(' ')).join('\n').slice(0,500000)};
+ })()";
+ const string click=@"(()=>{
+ if(location.hostname==='proxyhub.me'){
+ const n=Number(new URL(location.href).searchParams.get('page')||1);
+ const a=[...document.querySelectorAll('a.page-link[href]')].find(x=>x.origin===location.origin&&x.pathname===location.pathname&&x.search==='?page='+(n+1)&&x.getClientRects().length);
+ if(a){location.assign(a.href);return {ok:true};}
+ return {ok:false};
+ }
+ if(location.hostname==='proxy5.net'||(location.protocol==='data:'&&document.querySelector('#load-more'))){
+ const load=document.querySelector('button#load-more');
+ if(!load||load.disabled||load.getAttribute('aria-disabled')==='true'||!load.getClientRects().length)return {ok:false};
+ load.click();return {ok:true};
+ }
+ const items=[...document.querySelectorAll('a,button,[role=button],.pagination li,.next,[rel=next],.pagination-next,.page-next,.paginate_button.next')].filter(x=>x.getClientRects().length&&!x.closest('.disabled,[disabled],[aria-disabled=true]'));
+ const more=items.find(x=>x.rel==='next'||/^(next( page)?|load more|show more|»|›|→|>>|>)$/i.test((x.getAttribute('aria-label')||x.title||x.innerText||'').trim())||x.matches('.pagination .next,.page-next,.pagination-next,.paginate_button.next'));
+ const active=document.querySelector('.pagination .active,[aria-current=page],.pager .current');
+ const next=more||items.find(x=>active&&x.closest('.pagination,.pager,nav')&&Number(x.innerText.trim())===Number(active.innerText.trim())+1);
+ if(!next)return {ok:false};
+ const a=next.closest('a')||next.querySelector('a');
+ if(a&&a.getAttribute('href')&&!a.getAttribute('href').startsWith('#')&&(a.origin!==location.origin||a.pathname!==location.pathname))return {ok:false};
+ (a||next).click();return {ok:true};
+ })()";
+ while(!stopped()&&seen.Count<20){
+ string rows="";
+ for(int i=0;i<22&&!stopped();i++){
+ Thread.Sleep(225);
+ J state;
+ try{state=Evaluate(read);}catch(Exception){continue;}
+ if(status=="403")return Refusal(Str(state,"title"));
+ if(status=="429")return "429 Rate limited";
+ if(status=="404")return "404 Page not found";
+ if(problem!="")return "Navigation / "+problem;
+ Uri here;
+ if(!Uri.TryCreate(Str(state,"url"),UriKind.Absolute,out here)||here.Scheme=="about")continue;
+ if(!fixture&&(here.Scheme!="https"||here.Host!=root.Host||!here.IsDefaultPort||here.AbsolutePath.TrimEnd('/')!=root.AbsolutePath.TrimEnd('/')))return "Unexpected redirect";
+ int currentTotal;if(int.TryParse(Str(state,"total"),out currentTotal))advertised=currentTotal;
+ var text=Str(state,"table");
+ if(text!=""&&!seen.Contains(text)){rows=text;break;}
+ }
+ if(stopped())return "Stopped";
+ if(rows=="")return seen.Count==0?"Dynamic table unavailable":"Next page unchanged";
+ seen.Add(rows);
+ visibleRows=rows.Split('\n').Length;
+ int count=accept(rows);
+ if(count<0)return "Unrecognized table format";
+ if(count==0)return "";
+ if(advertised>0&&visibleRows>=advertised)return "";
+ bool clicked=false;
+ for(int wait=0;wait<8&&!stopped();wait++){
+ if(Convert.ToBoolean(Evaluate(click)["ok"])){clicked=true;break;}
+ if(fixture||advertised==0&&root.Host!="proxyhub.me")break;
+ Thread.Sleep(180);
+ }
+ if(!clicked)return advertised>visibleRows?"Load More unavailable":"";
+ }
+ return stopped()?"Stopped":"20-page limit";
  }
  public void Read(string url,WebResult w,string reference,Func<bool> stopped){
  var watch=Stopwatch.StartNew();
@@ -269,6 +343,7 @@ class Check:Form {
  if(Directory.Exists(refs)){
  if((File.GetAttributes(refs)&FileAttributes.ReparsePoint)!=0)throw new IOException("Linked directory skipped.");
  foreach(string f in Directory.GetFiles(refs,"*.txt"))if(Regex.IsMatch(Path.GetFileName(f),@"^[A-F0-9]{64}\.txt$"))File.Delete(f);}
+ foreach(var feed in Feeds())File.Delete(CacheFile(Root,feed));
  foreach(string f in new[]{"preferences.json","history.tsv"})File.Delete(Path.Combine(Root,f));
  }
  void SavePrefs(){
@@ -295,7 +370,7 @@ class Check:Form {
  speed.Items.AddRange(new[]{"Eco  2 / 1","Balanced  6 / 2","Fast  10 / 3","Custom"});
  speed.SetBounds(169,9,147,30);browserBox.SetBounds(326,9,193,30);
  settings.SetBounds(530,7,128,32);settings.Text="Settings";
- var portable=new Label{Bounds=new Rectangle(672,13,215,22),Text="Portable   /   IranTest 10",ForeColor=Color.Teal,TextAlign=ContentAlignment.TopRight};
+ var portable=new Label{Bounds=new Rectangle(672,13,215,22),Text="Portable   /   IranTest 10.2",ForeColor=Color.Teal,TextAlign=ContentAlignment.TopRight};
  Controls.AddRange(new Control[]{speed,browserBox,settings,portable});
  Sync();
  settings.Click+=(s,e)=>Preferences();
@@ -304,7 +379,7 @@ class Check:Form {
  }
  void Preferences(bool customMode=false){
  if(busy)return;
- using(var f=new Form{Text="IranTest 10   /   Settings",Font=Font,ClientSize=new Size(604,536),BackColor=Color.White,FormBorderStyle=FormBorderStyle.FixedDialog,MaximizeBox=false,MinimizeBox=false,StartPosition=FormStartPosition.CenterParent}){
+ using(var f=new Form{Text="IranTest 10.2   /   Settings",Font=Font,ClientSize=new Size(604,536),BackColor=Color.White,FormBorderStyle=FormBorderStyle.FixedDialog,MaximizeBox=false,MinimizeBox=false,StartPosition=FormStartPosition.CenterParent}){
  Action<string,int> label=(text,y)=>f.Controls.Add(new Label{Text=text,Bounds=new Rectangle(22,y,556,24),ForeColor=Color.FromArgb(25,60,78)});
  label("Website performance",18);
  var presets=new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList,Bounds=new Rectangle(22,48,165,30)};
@@ -352,7 +427,7 @@ class Check:Form {
  reset.Click+=(a,b)=>{
  if(Existing()!=IntPtr.Zero){MessageBox.Show("Close the app's browser window before resetting.");return;}
  if(MessageBox.Show("Close all IranTest browser windows first. Permanently remove this copy's preferences, proxy history, website references and browser profiles? Earlier versions and your regular browser are untouched.","Reset portable data",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
- try{ClearData();ReleasePages();table.Items.Clear();link.Clear();custom.Clear();stats.Clear();beforeWeb.Clear();saveEnabled=true;Persist();prefs=new Prefs();fresh=new string[0];scope.SelectedIndex=0;totals.Text="History cleared.";checkedUrl=refShape=refPath="";browsers=BrowserInfo.Find();trusted.Checked=false;geo.Checked=true;progress.Value=0;report="No sources loaded yet.";copy.Enabled=false;note.Text="Portable data reset.";sources.Text="";f.Close();}
+ try{ClearData();ReleasePages();table.Items.Clear();link.Clear();custom.Clear();stats.Clear();beforeWeb.Clear();saveEnabled=true;Persist();prefs=new Prefs();fresh=new string[0];scope.SelectedIndex=0;totals.Text="History cleared.";checkedUrl=refShape=refPath="";browsers=BrowserInfo.Find();trusted.Checked=false;geo.Checked=true;progress.Value=0;report="No sources loaded yet.";extra=null;imported=scanned=new Feed[0];testedKeys.Clear();passedKeys.Clear();copy.Enabled=false;note.Text="Portable data reset.";sources.Text="";f.Close();}
  catch(Exception ex){msg.Text="Reset incomplete. Close any open profiles and retry. "+ex.Message;}
  };
  ok.Click+=(a,b)=>{prefs=new Prefs{limit=(int)limit.Value,preset=presets.SelectedIndex,quick=(int)q.Value,render=(int)r.Value,same=same.Checked,open=Choice(o),test=Choice(t)};prefs.Limit();SavePrefs();f.Close();};
@@ -382,7 +457,7 @@ class Check:Form {
  Controls.Add(new Label{Text=text,Bounds=new Rectangle(18,y,866,24),ForeColor=Color.FromArgb(32,61,83)});
  }
  public Check(){
- Font=new Font("Segoe UI",10); Text="IranTest 10   /   Download checks";ClientSize=new Size(904,548);
+ Font=new Font("Segoe UI",10); Text="IranTest 10.2   /   Download checks";ClientSize=new Size(904,548);
  StartPosition=FormStartPosition.CenterScreen;BackColor=Color.White;FormBorderStyle=FormBorderStyle.FixedSingle;MaximizeBox=false;
  LabelAt("Direct HTTPS link to a public file",15);
  link.SetBounds(18,41,720,29);run.SetBounds(748,38,138,33);run.Text="Start scan";run.BackColor=Color.Teal;run.ForeColor=Color.White;run.FlatStyle=FlatStyle.Flat;
@@ -558,13 +633,14 @@ class Check:Form {
  await Task.WhenAll(Enumerable.Range(0,4).Select(i=>Worker(target,initial))); if(!IsDisposed){if(stop)foreach(ListViewItem row in table.Items)foreach(ListViewItem.ListViewSubItem cell in row.SubItems)if(cell.Text=="Waiting")cell.Text="Stopped";Status();}
  }
  class Feed {
- public string name,url,kind,status="";public int pages;
+ public string name,url,kind,status="";public int pages,expected,cachedCount; public string detail="";
  public HashSet<string> entries=new HashSet<string>();
  public Feed(string n,string u,string k){name=n;url=u;kind=k;}
  }
  static IEnumerable<Feed> Feeds(){
  foreach(var p in new[]{"http","https","socks4","socks5"})yield return new Feed("ProxySpace "+p,"https://proxyspace.pro/country/ir/"+p+".txt",p);
- foreach(var p in new[]{"","http-","https-","socks4-","socks5-"})yield return new Feed("ProxyHub "+p.TrimEnd('-'),"https://proxyhub.me/en/ir-"+p+"free-proxy-list.html","html");
+ yield return new Feed("ProxyHub","https://proxyhub.me/en/ir-free-proxy-list.html","html");
+ foreach(var p in new[]{"http","https","socks4","socks5"})yield return new Feed("ProxyHub "+p,"https://proxyhub.me/en/ir-"+p+"-proxy-list.html","html");
  yield return new Feed("Proxy5","https://proxy5.net/free-proxy/iran","html");
  yield return new Feed("Proxifly","https://raw.githubusercontent.com/proxifly/free-proxy-list/main/proxies/countries/IR/data.json","uri");
  yield return new Feed("Litport","https://raw.githubusercontent.com/litportnet/free-proxy-list/main/proxies/countries/ir/all.txt","uri");
@@ -576,42 +652,206 @@ class Check:Form {
  string pat=@"(?m)^\s*("+ip+@":[0-9]{1,5})\s*$";
  if(kind=="html"){
  raw=WebUtility.HtmlDecode(Regex.Replace(raw,"<[^>]+>"," "));
- pat=@"\b("+ip+@")\s*[:\s]\s*([0-9]{1,5})\s+("+schemes+@")\b";
+ pat=@"\b("+ip+@")\s*[:\s]\s*([0-9]{1,5})\s+((?:"+schemes+@")\b(?:[ ,/|]+(?:"+schemes+@")\b)*)";
  }else if(kind=="uri")pat=@"\b("+schemes+")://("+ip+@":[0-9]{1,5})\b";
  foreach(Match m in Regex.Matches(raw,pat,RegexOptions.IgnoreCase)){
  var g=m.Groups;
- string a=kind=="html"?g[3].Value+"://"+g[1].Value+":"+g[2].Value:kind=="uri"?m.Value:kind+"://"+g[1].Value;
+ if(kind=="html"){
+ foreach(string protocol in Regex.Split(g[3].Value.ToLowerInvariant(),@"[ ,/|]+")){
+ var key=protocol+"://"+g[1].Value+":"+g[2].Value;if(Safe(key))yield return key;
+ }
+ continue;
+ }
+ string a=kind=="uri"?m.Value:kind+"://"+g[1].Value;
  a=a.ToLowerInvariant();if(Safe(a))yield return a;
  }}
  static IEnumerable<string> Pages(string html,Uri root){
  foreach(Match m in Regex.Matches(html,@"(?is)<a\b([^>]*?)href\s*=\s*['""]([^'""<>]+)['""]([^>]*)>(.*?)</a>")){
- string label=Regex.Replace(m.Groups[4].Value,"<[^>]+>","").Trim();
- if(!Regex.IsMatch(label,@"(?i)^(\d+|next.*|>|>>|»|›|&gt;|&raquo;)$")&&!Regex.IsMatch(m.Value,@"(?i)rel=['""]next"))continue;
+ string label=WebUtility.HtmlDecode(Regex.Replace(m.Groups[4].Value,"<[^>]+>","")).Trim();
+ if(!Regex.IsMatch(m.Groups[1].Value+" "+m.Groups[3].Value,@"(?i)\bclass\s*=\s*['""][^'""]*\bpage-link\b")&&!Regex.IsMatch(label,@"^[›»>→]+\s*\d+$")&&!Regex.IsMatch(label,@"(?i)^(\d+|next.*|>|>>|»|›|→)$")&&!Regex.IsMatch(m.Value,@"(?i)(?:rel|aria-label|title)\s*=\s*['""]next"))continue;
  Uri u;if(!Uri.TryCreate(root,WebUtility.HtmlDecode(m.Groups[2].Value),out u)||u.Scheme!="https"||u.Host!=root.Host||!u.IsDefaultPort||u.UserInfo!=""||u.Fragment!="")continue;
- if(u.AbsolutePath==root.AbsolutePath||Regex.IsMatch(u.AbsolutePath,@"(?i)(ir-|/iran/).*(page[-/]?)?\d+"))yield return u.AbsoluteUri;
+ if(u.AbsolutePath==root.AbsolutePath&&Regex.IsMatch(u.Query,@"^\?(?:page|p|offset|start)=\d{1,6}$",RegexOptions.IgnoreCase))yield return u.AbsoluteUri;
+ else if(Regex.IsMatch(u.AbsolutePath,@"^/en/ir-(?:free|http|https|socks4|socks5)-proxy-list(?:-page)?-\d+\.html$")&&u.Query=="")yield return u.AbsoluteUri;
  }}
+ static int PageNumber(string url){
+ var m=Regex.Match(url,@"[?&]page=(\d{1,6})$");return m.Success?int.Parse(m.Groups[1].Value):1;
+ }
+ static string SourceError(string code){
+ switch(code){
+ case "403":return "403 Access denied";
+ case "404":return "404 Page not found";
+ case "429":return "429 Rate limited";
+ default:return "HTTP "+code;
+ }}
+ static string NoRows(string raw){
+ string t=raw.Trim();
+ if(t=="[]"||Regex.IsMatch(t,@"(?i)\bno proxies (?:available|found)\b"))return "Empty list";
+ if(t=="")return "Empty response";
+ if(Regex.IsMatch(t,@"(?i)loading free proxy list|load more"))return "Dynamic table";
+ return "No readable rows";
+ }
+ static int Expected(string raw){
+ var m=Regex.Match(WebUtility.HtmlDecode(Regex.Replace(raw,"<[^>]+>"," ")),@"(?i)browse the latest\s+([\d,]+)\s+free");
+ int n;return int.TryParse(m.Groups[1].Value.Replace(",",""),out n)?n:0;
+ }
+ static string Coverage(Feed f,string issue){
+ if(issue!="")return (f.entries.Count>0?"Partial / ":"")+issue;
+ if(f.expected>f.entries.Count)return "Partial / "+f.expected+" advertised";
+ return f.entries.Count==0?"No readable rows":"OK";
+ }
+ readonly object listBrowser=new object();
+ BrowserInfo sourceBrowser;
  Feed ReadFeed(Feed f){
  var pending=new Queue<string>();pending.Enqueue(f.url);var seen=new HashSet<string>{f.url};
+ bool dynamicTable=false;
  try{
+ if(f.name=="Proxy5"&&sourceBrowser!=null){
+ f.detail="Public Iran table / "+sourceBrowser.name;
+ lock(listBrowser){
+ if(stop){f.status="Stopped";return f;}
+ using(var session=new BrowserSession()){
+ session.Start(sourceBrowser.path,"");
+ string result=session.WalkList(f.url,()=>stop,rows=>{
+ var values=Decode(rows,"html").ToArray();
+ if(values.Length==0)return -1;
+ f.pages++;f.entries.UnionWith(values);return values.Length;
+ });
+ f.status=Coverage(f,result);
+ if(session.advertised>0)f.detail+=" / "+session.visibleRows+" of "+session.advertised+" rows";
+ if(result.Contains("challenge"))f.detail+=" / Verification required. Automatic import stopped. Optional manual export available.";else if(result.Contains("403"))f.detail+=" / Provider refused the request. Try an official export.";
+ return f;
+ }}
+ }
+ f.detail="HTTPS list";
  while(!stop&&pending.Count>0&&f.pages<20){
  string address=pending.Dequeue(),raw;
  using(var p=App.Open("--max-time 12 --max-filesize 3145728 -w \"\\n%{http_code}\" --url \""+address+"\"")){
  lock(active){active.Add(p);if(stop)Kill(p);}
  try{
  raw=p.StandardOutput.ReadToEnd();p.WaitForExit();
- if(p.ExitCode!=0){f.status=Error(p.ExitCode)+" ("+p.ExitCode+")";return f;}
+ if(stop){f.status="Stopped";return f;}
+ if(p.ExitCode!=0){f.detail+=" / page "+PageNumber(address);f.status=Coverage(f,Error(p.ExitCode)+" ("+p.ExitCode+")");return f;}
  int i=raw.LastIndexOf('\n');if(i<0){f.status="Missing status";return f;}
  string status=raw.Substring(i+1).Trim();raw=raw.Substring(0,i);
- if(status!="200"){f.status="HTTP "+status;return f;}
+ if(status!="200"){
+ f.detail+=" / page "+PageNumber(address)+" / "+Reason(status,raw);
+ f.status=Coverage(f,SourceError(status));return f;}
  }finally{lock(active)active.Remove(p);Kill(p);}
  }
- f.pages++;var items=Decode(raw,f.kind).ToArray();f.entries.UnionWith(items);
- if(items.Length==0){f.status=String.IsNullOrWhiteSpace(raw)||raw.Trim()=="[]"?"Empty response":"No readable entries (format or dynamic page)";return f;}
- if(f.kind=="html")foreach(string next in Pages(raw,new Uri(address)))if(seen.Add(next))pending.Enqueue(next);
+ f.pages++;
+ var items=Decode(raw,f.kind).ToArray();f.entries.UnionWith(items);
+ if(f.kind=="html"){
+ f.expected=Math.Max(f.expected,Expected(raw));
+ dynamicTable=(f.name=="Proxy5"&&NoRows(raw)!="Empty list"&&raw.Trim()!="")||NoRows(raw)=="Dynamic table"||Regex.IsMatch(raw,@"(?i)(pagination|load-more|page-next)");
+ foreach(string next in Pages(raw,new Uri(address)).OrderBy(PageNumber))if(seen.Add(next))pending.Enqueue(next);
+ if(pending.Count>1)pending=new Queue<string>(pending.OrderBy(PageNumber));
  }
- f.status=stop?"Stopped":pending.Count>0?"20-page limit":"OK";
- }catch(Exception e){f.status=e.GetType().Name;}
+ if(items.Length==0&&pending.Count==0&&(!dynamicTable||NoRows(raw)=="Empty list")&&f.expected==0){f.status=Coverage(f,NoRows(raw));return f;}
+ }
+ string issue=stop?"Stopped":pending.Count>0?"20-page limit":"";
+ if(issue==""&&f.kind=="html"&&f.pages<20&&(f.expected>f.entries.Count||dynamicTable&&f.expected==0)){
+ if(sourceBrowser==null)issue="Dynamic / no browser";
+ else lock(listBrowser){
+ if(stop){f.status="Stopped";return f;}
+ using(var session=new BrowserSession()){
+ session.Start(sourceBrowser.path,"");
+ int rendered=0;
+ f.detail+=" / "+sourceBrowser.name+" pagination";
+ issue=session.WalkList(f.url,()=>stop,rows=>{
+ var items=Decode(rows,"html").ToArray();
+ if(items.Length==0)return -1;
+ rendered++;f.pages=Math.Max(f.pages,rendered);f.entries.UnionWith(items);return f.expected>0&&f.entries.Count>=f.expected?0:items.Length;
+ });
+ }
+ }
+ }
+ if(f.expected>f.entries.Count&&issue=="")f.detail+=" / No further usable page link";
+ f.status=Coverage(f,issue);
+ }catch(Exception e){f.status=Coverage(f,stop?"Stopped":e is OperationCanceledException?"Browser timeout":e.GetType().Name);}
  return f;
+ }
+ static string Reason(string code,string body){
+ if(code=="429")return "Too many requests";
+ if(Regex.IsMatch(body,@"(?i)verify (?:that )?you are human|captcha|checking your browser|just a moment\.\.\."))return "Verification page detected";
+ if(Regex.IsMatch(body,@"(?i)rate limit|too many requests"))return "Rate limit message";
+ if(code=="403")return "Access refused. No specific reason confirmed";
+ return SourceError(code);
+ }
+ static string CacheFile(string folder,Feed f){
+ if(!Feeds().Any(x=>x.name==f.name&&x.url==f.url))throw new ArgumentException();
+ return Path.Combine(folder,"source-"+f.name.Replace(" ","-")+".tsv");
+ }
+ static void ApplyCache(string folder,Feed f,DateTime now,bool fallback){
+ if(f.kind=="local"||f.status=="Stopped")return;
+ string tmp=null;
+ try{
+ var path=CacheFile(folder,f);
+ string[] old=new string[0];double hours=0;
+ if(File.Exists(path)){
+ if((File.GetAttributes(path)&FileAttributes.ReparsePoint)!=0)throw new IOException();
+ if(new FileInfo(path).Length<4000000){
+ var lines=File.ReadAllLines(path);
+ long ticks;
+ if(lines.Length>2&&lines[0]==f.url&&long.TryParse(lines[1],out ticks)&&ticks>0&&ticks<=now.Ticks){
+ hours=TimeSpan.FromTicks(now.Ticks-ticks).TotalHours;
+ if(hours<24)old=lines.Skip(2).Where(Safe).Distinct().ToArray();
+ else {File.Delete(path);f.detail+=" / Cache expired";}
+ }else f.detail+=" / Invalid cache ignored";
+ }
+ }
+ bool complete=f.status=="OK"&&f.entries.Count>0;
+ if(f.status=="Empty list"){File.Delete(path);return;}
+ if(!complete&&fallback&&old.Length>0){
+ int before=f.entries.Count;
+ f.entries.UnionWith(old);f.cachedCount=f.entries.Count-before;
+ if(f.cachedCount>0){
+ f.detail+=" / Cache age "+hours.ToString("0.0")+" h";
+ f.status+=" +"+f.cachedCount+" cached";return;
+ }
+ }
+ if(!complete&&(!f.status.StartsWith("Partial")||old.Length>0||f.entries.Count==0))return;
+ tmp=path+"."+Guid.NewGuid().ToString("N")+".tmp";
+ File.WriteAllLines(tmp,new[]{f.url,now.Ticks.ToString(Inv)}.Concat(f.entries.OrderBy(s=>s)));
+ if(File.Exists(path))File.Replace(tmp,path,null);else File.Move(tmp,path);
+ }catch{f.detail+=" / Local cache unavailable";}
+ finally{try{if(tmp!=null&&File.Exists(tmp))File.Delete(tmp);}catch{}}
+ }
+ Feed Fetch(Feed f,bool fallback){
+ ReadFeed(f);
+ if(!stop)try{EnsureData();ApplyCache(Root,f,DateTime.UtcNow,fallback);}catch{f.detail+=" / Cache unavailable";}
+ return f;
+ }
+ void PublishOne(Feed selected){
+ var group=imported.Where(x=>x.kind!="local"&&x.name!=selected.name).Concat(new[]{selected}).ToArray();
+ PublishLists(group);report="Last refreshed "+selected.name+" only. Other rows retain previous counts. "+report;
+ }
+ void PublishLists(Feed[] group){
+ var feeds=group.Where(x=>x.kind!="local").ToArray();
+ if(extra!=null)feeds=feeds.Concat(new[]{extra}).ToArray();
+ foreach(var f in feeds)if(f.status=="")f.status="Stopped";
+ imported=feeds;
+ fresh=feeds.SelectMany(f=>f.entries).Distinct().ToArray();
+ int cached=feeds.Sum(f=>f.cachedCount);
+ report=fresh.Length+" distinct available entries, "+(feeds.Sum(f=>f.entries.Count)-fresh.Length)+" overlaps, "+cached+" cached additions before deduplication.";
+ if(stop)fresh=new string[0];
+ sources.Text=stop?"Refresh stopped. History kept.":fresh.Length>0?fresh.Length+" distinct entries. See Sources for cache, counts and errors.":"No entries. Smart scan can still use history.";
+ }
+ static void CacheTests(){
+ var folder=Path.Combine(Path.GetTempPath(),"IranTest-cache-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(folder);
+ var now=DateTime.UtcNow;
+ Func<Feed> sample=()=>Feeds().First(x=>x.name=="Proxy5");
+ const string one="http://1.2.3.4:80",two="socks5://8.8.8.8:1080";
+ try{
+ var f=sample();f.status="OK";f.entries.Add(one);ApplyCache(folder,f,now,true);
+ f=sample();f.status="403 Access denied";ApplyCache(folder,f,now.AddHours(1),false);
+ if(f.entries.Count!=0)throw new Exception("Fresh only");
+ f=sample();f.status="403 Access denied";ApplyCache(folder,f,now.AddHours(2),true);
+ if(!f.entries.Contains(one)||f.cachedCount!=1)throw new Exception("Cache fallback");
+ f=sample();f.status="Partial / browser timeout";f.entries.Add(two);ApplyCache(folder,f,now.AddHours(23),true);
+ if(f.entries.Count!=2)throw new Exception("Partial recovery");
+ f=sample();f.status="Timeout";ApplyCache(folder,f,now.AddHours(24),true);
+ if(f.entries.Count!=0||File.Exists(CacheFile(folder,f)))throw new Exception("Cache TTL");
+ }finally{File.Delete(CacheFile(folder,sample()));Directory.Delete(folder);}
  }
  Button refresh=new Button(),details=new Button(),history=new Button();
  
@@ -708,7 +948,7 @@ class Check:Form {
  }
  string[] Winners(){return stats.OrderByDescending(x=>Priority(x.Value)).ThenByDescending(x=>x.Value.Last).Select(x=>x.Key).ToArray();}
  void Summary(){
- totals.Text=scopeName+"    |    Fresh "+freshCount+"    Saved "+savedCount+"    Overlap "+overlap+"    Recovered "+successes.Count(k=>prior.Contains(k))+"    New "+successes.Count(k=>!prior.Contains(k))+"    Retried "+retryCount+"    Removed "+removed.Count;
+ totals.Text=scopeName+"    |    Lists "+freshCount+"    Saved "+savedCount+"    Overlap "+overlap+"    Recovered "+successes.Count(k=>prior.Contains(k))+"    New "+successes.Count(k=>!prior.Contains(k))+"    Retried "+retryCount+"    Removed "+removed.Count;
  }
  string[] Plan(string proxy){
  beforeWeb.Clear();successes.Clear();removed.Clear();retryCount=0;
@@ -725,6 +965,7 @@ class Check:Form {
  }
  static bool TimedOut(string text){return Regex.IsMatch(text??"","timeout|timed[ _-]?out",RegexOptions.IgnoreCase);}
  void Track(string key,bool website,bool pass,double value){
+ Score(key,pass);
  if(!saveEnabled||isTrusted||!Safe(key))return;
  Stat s;bool existed=stats.TryGetValue(key,out s);
  if(website){
@@ -752,7 +993,7 @@ class Check:Form {
  if(busy)return;
  if(!saveEnabled){MessageBox.Show("History is unavailable. Check the data folder and history.tsv before restarting.");return;}
  string retest=null;
- using(var f=new Form{Text="IranTest 10   /   Proxy history",Font=Font,ClientSize=new Size(1000,470),StartPosition=FormStartPosition.CenterParent,BackColor=Color.White,MinimumSize=new Size(850,420)}){
+ using(var f=new Form{Text="IranTest 10.2   /   Proxy history",Font=Font,ClientSize=new Size(1000,470),StartPosition=FormStartPosition.CenterParent,BackColor=Color.White,MinimumSize=new Size(850,420)}){
  var grid=new ListView{View=View.Details,FullRowSelect=true,MultiSelect=false,HideSelection=false,Bounds=new Rectangle(16,54,968,310),Anchor=AnchorStyles.Left|AnchorStyles.Right|AnchorStyles.Top|AnchorStyles.Bottom};
  string[] heads={"Proxy","Download","Avg KiB/s","Website","Avg sec","Last pass (UTC)","Fails D / W","Status"};
  int[] sizes={216,115,89,115,81,150,95,84};
@@ -806,17 +1047,153 @@ class Check:Form {
  void ScopeHint(){
  totals.Text=!saveEnabled?"History unavailable. Check the data folder and history.tsv.":unsaved?"History could not be saved. Check folder permissions.":scope.SelectedIndex==1?"Saved proxies only. No public lists will be fetched.":scope.SelectedIndex==2?"Current source lists only. Successful proxies will still be saved.":"Saved proxies first, then fresh entries. Overlapping proxies are checked once.";
  }
+ Feed[] imported=new Feed[0],scanned=new Feed[0];
+ Feed extra;
+ string lastMode="";
+ HashSet<string> testedKeys=new HashSet<string>(),passedKeys=new HashSet<string>();
+ void Score(string key,bool ok){
+ testedKeys.Add(key);
+ if(ok)passedKeys.Add(key);else passedKeys.Remove(key);
+ }
+ void BeginReport(string proxy,string[] list){
+ testedKeys.Clear();passedKeys.Clear();
+ lastMode=mode.Text+" / "+scopeName;
+ var group=new List<Feed>();
+ if(proxy==""&&scope.SelectedIndex!=1)group.AddRange(imported);
+ if(proxy!=""||scope.SelectedIndex!=2){
+ var local=new Feed(proxy!=""?"Single proxy":"Saved history","","local"){status="Local"};
+ local.entries.UnionWith(proxy!=""?list:list.Where(k=>prior.Contains(k)).ToArray());
+ group.Add(local);
+ }
+ scanned=group.ToArray();
+ }
+ static string Rows(Feed[] group,HashSet<string> tested,HashSet<string> passed){
+ var sb=new StringBuilder();
+ sb.AppendLine(String.Format("{0,-20}{1,6}{2,8}{3,8}{4,8}{5,7}   Status","Source","Pages","Unique","Tested","Passed","Rate"));
+ foreach(var f in group){
+ int n=tested==null?0:f.entries.Count(tested.Contains),v=passed==null?0:f.entries.Count(passed.Contains);
+ sb.AppendLine(String.Format("{0,-20}{1,6}{2,8}{3,8}{4,8}{5,7}   {6}",f.name,f.kind=="local"?"-":f.pages.ToString(),f.entries.Count,tested==null?"-":n.ToString(),n==0?"-":v.ToString(),n==0?"-":(100.0*v/n).ToString("0.#")+"%",f.status));
+ }
+ return sb.ToString();
+ }
+ string ReportText(){
+ var sb=new StringBuilder();
+ if(scanned.Length>0){
+ sb.AppendLine(lastMode+"     |     "+testedKeys.Count+" distinct tested     "+passedKeys.Count+" passed");
+ sb.Append(Rows(scanned,testedKeys,passedKeys));
+ sb.AppendLine("Shared proxies count for each source that listed them. Each proxy is tested once plus any retry.");
+ sb.AppendLine("Rates use completed tests only. A dash means no tests. Manual reviews update the same record.");
+ sb.AppendLine();
+ }
+ if(imported.Length>0&&!imported.All(f=>scanned.Contains(f)))sb.AppendLine(scanned.Length==0?"Most recent refresh":"Most recent refresh (separate from the scan above)").Append(Rows(imported,null,null));
+ if(imported.Length>0||scanned.Length==0)sb.AppendLine(report);
+ foreach(var f in imported.Where(x=>x.detail!=""&&(x.status!="OK"||x.name=="Proxy5")))sb.AppendLine(f.name+"   "+f.detail);
+ sb.AppendLine("Pages = list pages or table batches. Unique counts include any labeled cache additions.");
+ sb.AppendLine("403 = access denied. Use a provider export if available. 404 = missing page.");
+ return sb.ToString();
+ }
+ static IEnumerable<string> JsonLines(object item,int depth){
+ if(item==null||depth>12)yield break;
+ var d=item as J;
+ if(d!=null){
+ var vals=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
+ foreach(var kv in d){
+ var list=kv.Value as object[];
+ vals[kv.Key]=list==null?Convert.ToString(kv.Value):String.Join(" ",list.Select(x=>Convert.ToString(x)));
+ }
+ string host="",port="",proto="";
+ foreach(string k in new[]{"ip","address","ip_address","host","ipAddress","ip_addr"})if(vals.ContainsKey(k)){host=vals[k];break;}
+ if(vals.ContainsKey("port"))port=vals["port"];
+ foreach(string k in new[]{"protocols","protocol","type","scheme","proxy_type","proxyType"})if(vals.ContainsKey(k)){proto=vals[k];break;}
+ if(host!=""&&port!="")yield return host+" "+port+" "+proto;
+ foreach(var v in d.Values)if(v is J||v is object[])foreach(var line in JsonLines(v,depth+1))yield return line;
+ }else if(item is object[])foreach(var v in (object[])item)foreach(var line in JsonLines(v,depth+1))yield return line;
+ else if(item is string)yield return (string)item;
+ }
+ static string[] ExportRows(string data,string fallback){
+ if(data.Length>3145728)throw new FormatException("Choose a file under 3 MB.");
+ if(data.TrimStart().StartsWith("[")||data.TrimStart().StartsWith("{")){
+ var serializer=new JavaScriptSerializer{MaxJsonLength=3145728,RecursionLimit=20};
+ data=String.Join("\n",JsonLines(serializer.DeserializeObject(data),0).Take(20000));
+ }
+ var keys=new HashSet<string>();
+ foreach(var line in data.Split('\n')){
+ if(line.Length>4096||line.Contains("@"))continue;
+ string clean=Regex.Replace(line.Trim(),@"[""',;\t\[\]]+"," ").Trim();
+ var direct=Regex.Match(clean,@"(?i)^(http|https|socks4|socks5)://("+ip+@":\d{1,5})$");
+ if(direct.Success){string key=clean.ToLowerInvariant();if(Safe(key))keys.Add(key);continue;}
+ var m=Regex.Match(clean,@"(?:^|\s)("+ip+@")[:\s]+(\d{1,5})(?:$|\s)");
+ if(!m.Success)continue;
+ string host=m.Groups[1].Value+":"+m.Groups[2].Value;
+ var types=Regex.Matches(clean,@"(?i)\b("+schemes+@")\b").Cast<Match>().Select(x=>x.Value.ToLowerInvariant()).ToList();
+ if(types.Count==0&&fallback!=""&&Regex.IsMatch(clean,"^"+ip+@":\d+$"))types.Add(fallback);
+ foreach(string type in types)if(Safe(type+"://"+host))keys.Add(type+"://"+host);
+ }
+ return keys.ToArray();
+ }
+ void SourceDialog(){
+ using(var f=new Form{Text="IranTest 10.2   /   Sources and results",ClientSize=new Size(994,615),MinimumSize=new Size(940,610),StartPosition=FormStartPosition.CenterParent,Font=Font,BackColor=Color.White}){
+ var text=new TextBox{ReadOnly=true,Multiline=true,WordWrap=false,ScrollBars=ScrollBars.Both,Font=new Font("Consolas",10),Bounds=new Rectangle(14,68,965,403),Anchor=AnchorStyles.Left|AnchorStyles.Right|AnchorStyles.Top|AnchorStyles.Bottom};
+ var msg=new Label{Bounds=new Rectangle(14,483,925,60),Anchor=AnchorStyles.Bottom|AnchorStyles.Left,ForeColor=Color.Teal};
+ var proto=new ComboBox{Bounds=new Rectangle(14,558,177,30),DropDownStyle=ComboBoxStyle.DropDownList,Anchor=AnchorStyles.Bottom|AnchorStyles.Left};
+ proto.Items.AddRange(new[]{"Auto (with protocol)","http","https","socks4","socks5"});proto.SelectedIndex=0;
+ var add=new Button{Bounds=new Rectangle(200,555,175,34),Text="Import proxy list",Anchor=proto.Anchor};
+ var clear=new Button{Bounds=new Rectangle(385,555,142,34),Text="Clear import",Anchor=proto.Anchor};
+ var copyReport=new Button{Bounds=new Rectangle(540,555,150,34),Text="Copy report",Anchor=proto.Anchor};
+ var close=new Button{Bounds=new Rectangle(829,555,150,34),Text="Close",Anchor=AnchorStyles.Bottom|AnchorStyles.Right,DialogResult=DialogResult.Cancel};
+ var picker=new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList,Bounds=new Rectangle(14,17,210,29)};
+ picker.Items.AddRange(Feeds().Select(x=>x.name).ToArray());picker.SelectedItem="Proxy5";
+ var fetch=new Button{Text="Refresh selected",Bounds=new Rectangle(236,13,170,36),BackColor=Color.Teal,ForeColor=Color.White,FlatStyle=FlatStyle.Flat};
+ var openPage=new Button{Text="Open Proxy5 exports",Bounds=new Rectangle(418,13,189,36)};
+ var cacheLabel=new Label{Text="24 h backup   /   Smart scan only",Bounds=new Rectangle(628,21,340,26),ForeColor=Color.Teal};
+ f.Controls.AddRange(new Control[]{picker,fetch,openPage,cacheLabel});
+ bool fetching=false;
+ openPage.Click+=(a,b)=>{try{Process.Start(new ProcessStartInfo("https://proxy5.net/free-proxy/iran"){UseShellExecute=true});}catch{msg.Text="Open https://proxy5.net/free-proxy/iran to download a public list.";}};
+ Action update=()=>{
+ picker.Enabled=fetch.Enabled=!busy;
+ text.Text=ReportText();text.Select(0,0);add.Enabled=proto.Enabled=!busy;clear.Enabled=!busy&&extra!=null;
+ msg.Text=(extra==null?"Import a public Iran list (Proxy5 JSON, CSV or TXT). Choose a protocol for bare IP:port lines.":extra.entries.Count+" imported proxies included in future Smart and Fresh scans this session. Another import replaces them.")+Environment.NewLine+(busy?"Stop or finish the scan to change imports.":"Use public lists only. Imported entries are unverified until tested. Successful proxies enter local history.");
+ };
+ f.FormClosing+=(a,b)=>{if(fetching){Cancel();b.Cancel=true;f.DialogResult=DialogResult.None;msg.Text="Stopping refresh...";}};
+ fetch.Click+=async(a,b)=>{
+ if(busy)return;
+ var selected=Feeds().First(x=>x.name==picker.Text);
+ fetching=busy=true;stop=false;close.Text="Stop";
+ sourceBrowser=Resolve(prefs.same?prefs.open:prefs.test);
+ bool useBackup=scope.SelectedIndex==0;update();msg.Text="Refreshing "+selected.name+" only...";
+ try{
+ await Task.Run(()=>Fetch(selected,useBackup));
+ if(!stop){
+ PublishOne(selected);
+ }
+ }finally{busy=fetching=false;close.Text="Close";update();text.SelectionStart=text.TextLength;text.ScrollToCaret();text.SelectionLength=0;
+ msg.Text=stop?"Refresh stopped. Previous lists kept.":selected.name+"   /   "+selected.status+"   /   "+selected.entries.Count+" entries. "+selected.detail;}
+ };
+ add.Click+=(a,b)=>{
+ using(var dlg=new OpenFileDialog{Title="Choose a public Iran proxy export without credentials",Filter="Public proxy lists|*.json;*.csv;*.txt"}){
+ if(dlg.ShowDialog(f)!=DialogResult.OK)return;
+ try{
+ if(new FileInfo(dlg.FileName).Length>3145728)throw new FormatException();
+ var arr=ExportRows(File.ReadAllText(dlg.FileName),proto.SelectedIndex==0?"":proto.Text);
+ if(arr.Length==0){msg.Text="No valid rows. For plain IP:port text, select its protocol and try again.";return;}
+ extra=new Feed("Imported list","","local"){status="Session file"};extra.entries.UnionWith(arr);update();
+ }catch{msg.Text="Cannot read this export. Use a valid JSON, CSV or TXT file under 3 MB.";}
+ }};
+ clear.Click+=(a,b)=>{extra=null;update();};
+ copyReport.Click+=(a,b)=>CopyText(text.Text);
+ f.Controls.AddRange(new Control[]{text,msg,proto,add,clear,copyReport,close});f.CancelButton=close;
+ f.Shown+=(s,e)=>{text.Select(0,0);text.ScrollToCaret();};update();using(var timer=new System.Windows.Forms.Timer{Interval=1000}){
+ timer.Tick+=(a,b)=>{if(!String.Equals(text.Text,ReportText(),StringComparison.Ordinal)||add.Enabled==busy)update();};timer.Start();f.ShowDialog(this);}
+ }}
  async Task Discover(){
- sources.Text="Loading lists...";var feeds=Feeds().ToArray();
+ sources.Text="Loading lists...";var feeds=Feeds().ToArray();bool useBackup=scope.SelectedIndex==0;
+ sourceBrowser=Resolve(prefs.same?prefs.open:prefs.test);
+ report="Import in progress...";imported=new Feed[0];
  var queue=new Queue<Feed>(feeds);int finished=0;
- Func<Task> worker=async()=>{while(!stop&&queue.Count>0){var f=queue.Dequeue();await Task.Run(()=>ReadFeed(f));if(IsDisposed)return;sources.Text="Sources processed: "+(++finished)+" / "+feeds.Length;}};
+ Func<Task> worker=async()=>{while(!stop&&queue.Count>0){var f=queue.Dequeue();await Task.Run(()=>Fetch(f,useBackup));if(IsDisposed)return;sources.Text="Sources processed: "+(++finished)+" / "+feeds.Length;}};
  await Task.WhenAll(Enumerable.Range(0,4).Select(i=>worker()));
  if(IsDisposed)return;
- fresh=feeds.SelectMany(f=>f.entries).Distinct().ToArray();
- report="Source                     Pages    Unique    Status\r\n"+String.Join("\r\n",feeds.Select(f=>String.Format("{0,-27}{1,-9}{2,-10}{3}",f.name,f.pages,f.entries.Count,f.status)))+
- "\r\n\r\n"+fresh.Length+" distinct protocol/IP/port entries. "+(feeds.Sum(f=>f.entries.Count)-fresh.Length)+" overlaps between sources.\r\nOnly linked HTML pages are followed. Dynamic pages may yield no entries.";
- if(stop)fresh=new string[0];
- sources.Text=stop?"Refresh stopped. History kept.":fresh.Length>0?fresh.Length+" distinct fresh entries. See Sources for counts and errors.":"No fresh entries. Smart scan can still use history.";
+ PublishLists(feeds);
  }
  string AllWorking(){return String.Join("\r\n",table.Items.Cast<ListViewItem>().Where(r=>r.Tag is double).Select(r=>r.Text));}
  void Setup(){
@@ -826,7 +1203,7 @@ class Check:Form {
  ClientSize=new Size(904,590);refresh.SetBounds(18,543,164,32);refresh.Text="Refresh lists";details.SetBounds(192,543,150,32);details.Text="Sources";history.SetBounds(352,543,190,32);history.Text="History";
  Controls.AddRange(new Control[]{refresh,details,history});
  try{EnsureData();saveEnabled=true;Restore();if(!unsaved)history.Text="History ("+stats.Count+")";}catch{saveEnabled=false;history.Text="History unavailable";}
- details.Click+=(s,e)=>ShowText("Import report",report);
+ details.Click+=(s,e)=>SourceDialog();
  history.Click+=(s,e)=>HistoryWindow();
  refresh.Click+=async(s,e)=>{
  if(busy)return;busy=true;stop=false;mode.Enabled=demo.Enabled=refresh.Enabled=false;run.Text="Stop";
@@ -855,7 +1232,7 @@ class Check:Form {
  if(scope.SelectedIndex!=1)await Discover();else sources.Text="Using saved history. No lists requested.";if(stop||IsDisposed)return;
  }else sources.Text="Single proxy test   /   "+proxy;
  if(proxy==""&&(scope.SelectedIndex==1?stats.Count==0:fresh.Length==0&&(scope.SelectedIndex==2||stats.Count==0))){ScopeHint();note.Text=scope.SelectedIndex==1?"No saved proxies. Run a Smart scan or import history.":"No proxies to check. See Sources for details.";return;}
- isTrusted=nextTrusted;list=Plan(proxy);table.Items.Clear();progress.Value=0; if(web)await WebBatch(u.AbsoluteUri,list,geo.Checked);else await Batch(u.AbsoluteUri,list);
+ isTrusted=nextTrusted;list=Plan(proxy);BeginReport(proxy,list);table.Items.Clear();progress.Value=0; if(web)await WebBatch(u.AbsoluteUri,list,geo.Checked);else await Batch(u.AbsoluteUri,list);
  }catch(Exception ex){if(!IsDisposed)note.Text=ex.Message;}
  finally{busy=false;if(!IsDisposed){settings.Enabled=true;speed.Enabled=browserBox.Enabled=web;pause.Enabled=false;PauseScan(false);run.Text="Start scan";refresh.Enabled=run.Enabled=link.Enabled=custom.Enabled=true;copy.Enabled=table.Items.Count>0;history.Enabled=scope.Enabled=mode.Enabled=trusted.Enabled=geo.Enabled=demo.Enabled=true;Actions();}}
  }
@@ -885,7 +1262,7 @@ class Check:Form {
  }
  [System.Runtime.InteropServices.DllImport("user32.dll",CharSet=System.Runtime.InteropServices.CharSet.Unicode,EntryPoint="SendMessageW")] static extern IntPtr Cue(IntPtr hwnd,int message,IntPtr flag,string value);
  void SetupWeb(){
- ClientSize=new Size(904,690);Text="IranTest 10   /   Download and website checks";
+ ClientSize=new Size(904,690);Text="IranTest 10.2   /   Download and website checks";
   other.SetBounds(18,640,133,34);other.Text="Browser info";
  var info=new Label{Text="Opening a browser makes a new connection.",Bounds=new Rectangle(465,646,426,46)};
  Controls.AddRange(new Control[]{other,info});
@@ -1201,6 +1578,20 @@ class Check:Form {
  "<h2>FAQ</h2><a href='#one'>Home</a><button>More</button><button>Help</button><p>دسترسی از خارج از کشور امکان‌پذیر نیست</p>"};
  string[] expect={"Restricted","Looks ready","Partial","Review"};
  BrowserInfo edge=null;foreach(var candidate in BrowserInfo.Find()){try{Verify(candidate);edge=candidate;break;}catch{}}if(edge==null)return "FAIL No compatible browser";log.AppendLine("Using "+edge.name);
+ using(var test=new BrowserSession()){
+ test.Start(edge.path,"http://127.0.0.1:1");
+ var keys=new HashSet<string>();
+ var demo="<table><tr><td id='ip'>1.2.3.4</td><td>1080</td><td>SOCKS5</td></tr></table><button onclick=\"document.querySelector('#ip').textContent='8.8.8.8';this.disabled=true\">Next</button>";
+ string outcome=test.WalkList("data:text/html;charset=utf-8,"+Uri.EscapeDataString(demo),()=>false,rows=>{keys.UnionWith(Decode(rows,"html"));return 1;});
+ log.AppendLine("List pagination "+(keys.Count==2&&outcome==""?"PASS":"FAIL "+outcome));
+ }
+ using(var test=new BrowserSession()){
+ test.Start(edge.path,"http://127.0.0.1:1");
+ var keys=new HashSet<string>();
+ var demo="<table><tbody id='data'><tr><td>1.2.3.4</td><td>3128</td><td>HTTP, HTTPS</td></tr></tbody></table><button id='load-more' onclick=\"document.querySelector('#data').insertAdjacentHTML('beforeend','<tr><td>8.8.8.8</td><td>1080</td><td>SOCKS5</td></tr>');this.disabled=true\">Load More</button><div>1 - 2 entries out of 2</div>";
+ string outcome=test.WalkList("data:text/html;charset=utf-8,"+Uri.EscapeDataString(demo),()=>false,rows=>{keys.UnionWith(Decode(rows,"html"));return 1;});
+ log.AppendLine("Proxy5 cumulative table "+(keys.Count==3&&test.visibleRows==2&&outcome==""?"PASS":"FAIL "+outcome));
+ }
  for(int i=0;i<pages.Length;i++){
  var w=new WebResult();
  try{
@@ -1261,6 +1652,34 @@ class Check:Form {
  }
  }
 
+ static void SourceTests(){
+ var hub=new Uri("https://proxyhub.me/en/ir-free-proxy-list.html");
+ var real=Pages("<a class='page-link' href='?page=2'>? 2</a><a href='?page=11'>» 11</a><a href='https://other.example/?page=5'>› 5</a>",hub).OrderBy(PageNumber).ToArray();
+ if(real.Length!=2||PageNumber(real[0])!=2||PageNumber(real[1])!=11)throw new Exception("ProxyHub arrows");
+ if(Decode("1.2.3.4 80 HTTP, HTTPS Transparent Iran","html").Distinct().Count()!=2)throw new Exception("Proxy5 multiple protocols");
+ if(!Reason("403","Please verify you are human").Contains("Verification"))throw new Exception("Diagnostics");
+ var feeds=Feeds().Where(f=>f.name.StartsWith("ProxyHub")).ToArray();
+ if(feeds.Length!=5||feeds.Skip(1).Any(f=>f.url.Contains("free"))||!feeds[0].url.EndsWith("ir-free-proxy-list.html"))throw new Exception("Hub links");
+ if(SourceError("403")!="403 Access denied"||SourceError("404")!="404 Page not found"||NoRows("[]")!="Empty list"||NoRows("Loading free proxy list...")!="Dynamic table")throw new Exception("Source status");
+ if(Expected("Browse the latest <b>203</b> free proxies")!=203)throw new Exception("Advertised count");
+ if(ExportRows("IP Address,Port,Protocols\n1.2.3.4,80,\"HTTP, SOCKS5\"\n127.0.0.1,9000,HTTP","").Length!=2)throw new Exception("CSV");
+ if(ExportRows(@"{""data"":[{""ip"":""1.2.3.4"",""port"":8080,""protocols"":[""http"",""https""]}]}","").Length!=2)throw new Exception("JSON");
+ if(ExportRows("1.2.3.4:80\n1.2.3.4:80\n10.0.0.1:80\nhttp://a:b@1.2.3.4:80\nsocks5://8.8.8.8:8080","http").Length!=2||ExportRows("1.2.3.4:80","").Length!=0)throw new Exception("TXT");
+ if(Pages("<a aria-label='Next' href='?page=2'></a><a href='https://other.example/?page=3'>Next</a><a href='?page=4'>»</a>",new Uri(feeds[0].url)).Count()!=2)throw new Exception("Page links");
+ }
+ void ReportTests(){
+ var a=new Feed("A","","html");var b=new Feed("B","","html");
+ a.entries.UnionWith(new[]{"one","two"});b.entries.Add("one");
+ imported=new[]{a,b};scope.SelectedIndex=0;
+ BeginReport("",new[]{"one","two"});Score("one",true);Score("two",false);
+ if(testedKeys.Count!=2||passedKeys.Count!=1||!ReportText().Contains("100%")||!ReportText().Contains("50%"))throw new Exception("Source attribution");
+ Score("one",false);if(passedKeys.Count!=0)throw new Exception("Reassessment");
+ var replacement=new Feed("A","","html");replacement.entries.Add("three");
+ PublishOne(replacement);
+ if(imported.Length!=2||!imported.Contains(b)||!imported.Contains(replacement)||!scanned.Contains(a)||!new HashSet<string>(fresh).SetEquals(new[]{"one","three"}))throw new Exception("Single source refresh");
+ scope.SelectedIndex=1;BeginReport("",new[]{"one"});if(scanned.Length!=1||scanned[0].name!="Saved history"||testedKeys.Count!=0)throw new Exception("Source reset");
+ scope.SelectedIndex=0;
+ }
  public static void PolicyTests(){
  if(WebResult.Block("آی‌پی شما خارج از ایران است")==""||WebResult.Block("فیلترشکن خود را خاموش کنید")==""||WebResult.Block("This service is not available in your region")==""||WebResult.Block("Welcome to the library")!="")Environment.Exit(30);
  var w=new WebResult{key="a",host="a",status="200",shape="page"};
@@ -1314,7 +1733,9 @@ class Check:Form {
  prefs.limit=5;
  stats.Clear();File.Delete(db);fresh=new string[0];Plan("");
  }
- public static void Tests(){PolicyTests();
+ public static void Tests(){
+ if(BrowserSession.Refusal("Just a moment...")!="403 Security challenge detected"||BrowserSession.Refusal("Forbidden")!="403 Access denied")throw new Exception("Verification title");
+ PolicyTests();SourceTests();CacheTests();
  Uri site;
  foreach(var host in new[]{"example.com","www.example.com","sub.example.org/path?x=1#top","example.org/"})
  if(!TryTarget(" "+host+" ",true,out site)||site.AbsoluteUri!=new Uri("https://"+host).AbsoluteUri)Environment.Exit(50);
@@ -1339,7 +1760,7 @@ class Check:Form {
  if(Decode("1.2.3.4:80\n127.0.0.1:8080","https").Single()!="https://1.2.3.4:80"||Decode("SOCKS4://1.2.3.4:1080","uri").Count()!=1||Decode("<td>1.2.3.4</td><td>1080</td><td>SOCKS5</td>","html").Count()!=1)Environment.Exit(12);
  if(Pages("<a href='?page=2'>2</a><a href='https://invalid.example/'>3</a>",new Uri("https://proxyhub.me/en/ir-free-proxy-list.html")).Count()!=1)Environment.Exit(13);
  ui.TestParallel();System.Threading.SynchronizationContext.SetSynchronizationContext(new WindowsFormsSynchronizationContext());ui.db=Path.Combine(Path.GetTempPath(),Guid.NewGuid().ToString("N")+".tsv");
- ui.stats.Clear();ui.saveEnabled=true;ui.HistoryTests();SynchronizationContext.SetSynchronizationContext(new WindowsFormsSynchronizationContext());
+ ui.stats.Clear();ui.saveEnabled=true;ui.HistoryTests();ui.ReportTests();SynchronizationContext.SetSynchronizationContext(new WindowsFormsSynchronizationContext());
  var calls=new List<string>();
  string[] servers={"timeout1","timeout2","fast","slow","normal","invalid","last"};
  ui.probe=(url,proxy,range,row)=>{

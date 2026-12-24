@@ -1,4 +1,21 @@
-IranTest 10 for Windows
+IranTest 10.2 for Windows
+
+Upgrade from 10.0 or 10.1
+Close the older application. Extract into a new writable folder and use History > Import to select the old IranTest10-Data\history.tsv, or replace the four program files beside your existing IranTest10-Data folder to keep settings and history. The executable is still named IranTest10.exe. The title bar shows 10.2.
+
+Source refresh in 10.2
+In Sources, choose a feed and click Refresh selected to import that list alone. This updates the list for future use. The previous scan keeps its original results. Refresh lists updates all sources.
+
+Smart scan can supplement an incomplete or unavailable feed with its saved entries for up to 24 hours. The report shows cached additions and cache age. Cached entries still need testing. Fresh only skips this fallback. The per-source files in IranTest10-Data are separate from successful proxy history. Keep that folder private.
+
+Proxy5 uses a temporary browser profile when a compatible browser is available. It reads the public table and uses Load More. If a 403 page title indicates a security challenge, automatic import stops for that source. Other sources continue. If access is denied, use Open Proxy5 exports to visit the provider and import a public export if available. ProxyHub now recognizes numbered next-page arrows.
+
+Sources and results
+Use Refresh lists to check imports. Start a Smart scan or Fresh only scan to see actual success rates under Sources. History only and single proxy scans are reported separately. A dash means no tests have finished for that row. Shared entries are tested once plus an eligible retry, but each source listing an entry gets credit. Manual website reviews update the totals. Copy report copies counts and statuses without your target link.
+
+ProxyHub uses the combined list plus separate HTTP, HTTPS, SOCKS4 and SOCKS5 pages. For successful responses with dynamic tables or missing rows the app can use an installed Chromium browser with a temporary profile. It follows visible Next or Load more controls, with a 20-page limit and timeout. Source pages use your normal network connection. A provider may advertise more entries than are readable or unique. An OK status means no import issue was detected, not that every entry works.
+
+A 403 means the provider refused access. A 404 means the page was not found. Neither means the proxies were tested. For Proxy5, try https://proxy5.net/free-proxy/iran in your own browser. If the provider offers an export, save the Iran list. In Sources choose Import proxy list and select a public JSON, CSV or TXT file under 3 MB. Use Auto for protocol-tagged rows or select the known protocol for bare IP:port lines. Only recognized public IPv4 rows are imported. The imported list joins Smart and Fresh scans for this session. Clear import removes it from future scans. History is managed separately.
 
 Extract the entire ZIP into a new writable folder and run IranTest10.exe. No installation or desktop shortcut is required. The Windows build uses .NET Framework 4.8 and the system curl.exe. Website checks require a compatible Chromium browser.
 
@@ -36,10 +53,11 @@ Download mode
 Paste the complete direct HTTPS file link. The four download workers still check the initial sample and immediately request up to 10 MiB for eligible files. Copy all working copies successful entries.
 
 Portable use and privacy
-Preferences, proxy history, saved reference layouts and interactive profiles are in IranTest10-Data beside the executable. V10 imports only compatible proxy statistics from v9. Browser profiles can contain browsing history and cookies. Temporary headless profiles use Windows Temp and are removed on a best-effort basis. Settings > Reset personal data prompts before clearing this copy's stored data. Close its external browser windows first. Reset does not clear the system clipboard or earlier versions. Share the original ZIP only. The package contains no personal history or settings.
+Preferences, source caches, proxy history, saved reference layouts and interactive profiles are in IranTest10-Data beside the executable. V10 imports only compatible proxy statistics from v9. Browser profiles can contain browsing history and cookies. Temporary headless profiles use Windows Temp and are removed on a best-effort basis. Settings > Reset personal data prompts before clearing this copy's stored data. Close its external browser windows first. Reset does not clear the system clipboard or earlier versions. Share the original ZIP only. The package contains no personal history or settings.
 
 Compilation using the classic .NET Framework compiler
 csc.exe /target:winexe /r:System.Management.dll /r:System.Web.Extensions.dll /out:IranTest10.exe IranTest10.cs
+
 
 
 

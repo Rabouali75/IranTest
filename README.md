@@ -1,4 +1,4 @@
-# IranTest 10
+# IranTest 10.2
 
 **[Download IranTest10.zip for Windows](https://github.com/Rabouali75/IranTest/releases/latest/download/IranTest10.zip)** · [Release notes](https://github.com/Rabouali75/IranTest/releases/latest)
 
@@ -18,11 +18,20 @@ You need Windows with .NET Framework 4.8 and `curl.exe`. Website mode also needs
 
 The app reads HTTP, HTTPS, SOCKS4 and SOCKS5 listings from ProxySpace, ProxyHub, Proxy5, Proxifly and Litport. **Sources** shows import counts, duplicate entries and errors. Listings can be stale. The optional exit-country check contacts Cloudflare.
 
+## Source updates in 10.2
+
+- **Sources → Refresh selected** updates one provider without repeating the full import. Run a new scan to test the updated list.
+- ProxyHub follows numbered next-page arrows. The report shows pages read, entries, completed tests and passes per source. A proxy listed by several providers counts toward each provider's results but is tested once, plus any eligible retry.
+- **Smart scan** can fill gaps from a source's last usable list for up to 24 hours. The report labels cached additions. **Fresh only** skips this fallback.
+- Proxy5 can require browser verification. IranTest stops that import and continues with the remaining providers. If needed, use **Open Proxy5 exports** and **Import proxy list** for an optional public Iran JSON, CSV or TXT export. The file stays in the current session. Successful proxies can enter history.
+
+**Upgrading from 10 or 10.1** — Close IranTest and extract the release ZIP beside your existing `IranTest10-Data` folder. Replace the program files to retain your history and settings.
+
 ## Scan modes and history
 
 | Mode | What gets checked |
 | --- | --- |
-| Smart scan (default) | Saved proxies first, then fresh entries. Overlaps are checked once. |
+| Smart scan (default) | Saved proxies first, then current lists and eligible cached additions. Overlaps are checked once. |
 | History only | Saved proxies without fetching public lists. |
 | Fresh only | Current public lists, including any saved proxies still listed. |
 
@@ -69,7 +78,7 @@ A successful sample cannot establish full-file integrity, future availability or
 
 **Browser info** shows browsers detected on the computer running the app. A new copy in a clean folder starts with empty history. Proxy history stores endpoints and performance statistics without target URLs or website preferences. Trusted-only website checks stay out of shared history.
 
-Preferences, proxy history, reference layouts and interactive browser profiles live in `IranTest10-Data` beside the executable. Profiles can contain cookies and history. Temporary browser profiles use Windows Temp with best-effort cleanup. Close interactive windows before using **Settings > Reset personal data**. Share the original release ZIP and keep your data folder private.
+Preferences, source caches, proxy history, reference layouts and interactive browser profiles live in `IranTest10-Data` beside the executable. Profiles can contain cookies and history. Temporary browser profiles use Windows Temp with best-effort cleanup. Close interactive windows before using **Settings > Reset personal data**. Share the original release ZIP and keep your data folder private.
 
 ## Build from source (optional)
 
@@ -78,4 +87,5 @@ Choose **Code > Download ZIP**, extract the source and run `build.cmd` in that f
 ## Local checks
 
 **Local test** uses synthetic pages to check rendering, Persian restriction detection and preview isolation. It does not test a live website or authenticate to any account. The application leaves Windows proxy settings unchanged.
+
 
