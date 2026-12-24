@@ -370,7 +370,7 @@ class Check:Form {
  speed.Items.AddRange(new[]{"Eco  2 / 1","Balanced  6 / 2","Fast  10 / 3","Custom"});
  speed.SetBounds(169,9,147,30);browserBox.SetBounds(326,9,193,30);
  settings.SetBounds(530,7,128,32);settings.Text="Settings";
- var portable=new Label{Bounds=new Rectangle(672,13,215,22),Text="Portable   /   IranTest 10.2",ForeColor=Color.Teal,TextAlign=ContentAlignment.TopRight};
+ var portable=new Label{Bounds=new Rectangle(672,13,215,22),Text="Portable   /   IranTest 10.3",ForeColor=Color.Teal,TextAlign=ContentAlignment.TopRight};
  Controls.AddRange(new Control[]{speed,browserBox,settings,portable});
  Sync();
  settings.Click+=(s,e)=>Preferences();
@@ -379,7 +379,7 @@ class Check:Form {
  }
  void Preferences(bool customMode=false){
  if(busy)return;
- using(var f=new Form{Text="IranTest 10.2   /   Settings",Font=Font,ClientSize=new Size(604,536),BackColor=Color.White,FormBorderStyle=FormBorderStyle.FixedDialog,MaximizeBox=false,MinimizeBox=false,StartPosition=FormStartPosition.CenterParent}){
+ using(var f=new Form{Text="IranTest 10.3   /   Settings",Font=Font,ClientSize=new Size(604,536),BackColor=Color.White,FormBorderStyle=FormBorderStyle.FixedDialog,MaximizeBox=false,MinimizeBox=false,StartPosition=FormStartPosition.CenterParent}){
  Action<string,int> label=(text,y)=>f.Controls.Add(new Label{Text=text,Bounds=new Rectangle(22,y,556,24),ForeColor=Color.FromArgb(25,60,78)});
  label("Website performance",18);
  var presets=new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList,Bounds=new Rectangle(22,48,165,30)};
@@ -457,7 +457,7 @@ class Check:Form {
  Controls.Add(new Label{Text=text,Bounds=new Rectangle(18,y,866,24),ForeColor=Color.FromArgb(32,61,83)});
  }
  public Check(){
- Font=new Font("Segoe UI",10); Text="IranTest 10.2   /   Download checks";ClientSize=new Size(904,548);
+ Font=new Font("Segoe UI",10); Text="IranTest 10.3   /   Download checks";ClientSize=new Size(904,548);
  StartPosition=FormStartPosition.CenterScreen;BackColor=Color.White;FormBorderStyle=FormBorderStyle.FixedSingle;MaximizeBox=false;
  LabelAt("Direct HTTPS link to a public file",15);
  link.SetBounds(18,41,720,29);run.SetBounds(748,38,138,33);run.Text="Start scan";run.BackColor=Color.Teal;run.ForeColor=Color.White;run.FlatStyle=FlatStyle.Flat;
@@ -644,11 +644,44 @@ class Check:Form {
  yield return new Feed("Proxy5","https://proxy5.net/free-proxy/iran","html");
  yield return new Feed("Proxifly","https://raw.githubusercontent.com/proxifly/free-proxy-list/main/proxies/countries/IR/data.json","uri");
  yield return new Feed("Litport","https://raw.githubusercontent.com/litportnet/free-proxy-list/main/proxies/countries/ir/all.txt","uri");
+ const string git="https://raw.githubusercontent.com/";
+ foreach(var p in new[]{"http","socks4","socks5"})yield return new Feed("Databay "+p,git+"databay-labs/free-proxy-list/master/by-country/ir/"+p+".txt",p);
+ yield return new Feed("Hproxy",git+"hproxy-com/free-proxy-list/main/live.json","hp");
+ yield return new Feed("Free Proxy Health",git+"xyzs996/free-proxy-health-list/main/proxies/countries/ir/data.json","health");
+ yield return new Feed("Monosans",git+"monosans/proxy-list/main/proxies.json","mono");
+ yield return new Feed("ProxyScrape",git+"ProxyScrape/free-proxy-list/main/proxies/countries/ir/data.txt","uri");
  }
  const string schemes="http|https|socks4|socks5";
  const string ip=@"(?:[0-9]{1,3}\.){3}[0-9]{1,3}";
  static bool Safe(string value){return Regex.IsMatch(value,@"\A(?:"+schemes+")://"+ip+@":[0-9]{1,5}\z")&&App.Valid(value.Split('/').Last());}
+ static string Field(J obj,string name){return BrowserSession.Str(obj,name).Trim().ToLowerInvariant();}
+ static J Child(J obj,string name){return obj!=null&&obj.ContainsKey(name)?obj[name] as J:null;}
+ static bool Structured(string kind){return kind=="mono"||kind=="health"||kind=="hp";}
+ static IEnumerable<string> RegionalRows(string raw,string kind){
+ var serializer=new JavaScriptSerializer{MaxJsonLength=3145728,RecursionLimit=20};
+ var rows=serializer.DeserializeObject(raw) as object[];
+ if(rows==null)throw new FormatException();
+ foreach(var obj in rows){
+ var row=obj as J;if(row==null)continue;
+ string country=kind=="mono"?Field(Child(Child(row,"geolocation"),"country"),"iso_code"):Field(row,"country");
+ if(country!="ir"||Field(row,"username")!=""||Field(row,"password")!=""||Field(row,"alive")=="false")continue;
+ string risk=Field(row,"threat");
+ if(kind=="health"&&risk!=""&&risk!="none"&&risk!="unknown")continue;
+ string addr=Field(row,kind=="hp"?"ip":"host")+":"+Field(row,"port");
+ if(!App.Valid(addr))continue;
+ object[] protocols=kind=="hp"?(row.ContainsKey("protocols")?row["protocols"] as object[]:null):new object[]{Field(row,"protocol")};
+ if(protocols==null)continue;
+ foreach(object item in protocols){
+ string proto=Convert.ToString(item).Trim().ToLowerInvariant();
+ // Use HTTP CONNECT for destinations advertised as HTTPS-capable.
+ if(proto=="https"&&(kind=="hp"||kind=="health"))proto="http";
+ string key=proto+"://"+addr;
+ if(Safe(key))yield return key;
+ }
+ }
+ }
  static IEnumerable<string> Decode(string raw,string kind){
+ if(Structured(kind)){foreach(var a in RegionalRows(raw,kind))yield return a;yield break;}
  string pat=@"(?m)^\s*("+ip+@":[0-9]{1,5})\s*$";
  if(kind=="html"){
  raw=WebUtility.HtmlDecode(Regex.Replace(raw,"<[^>]+>"," "));
@@ -739,7 +772,10 @@ class Check:Form {
  }finally{lock(active)active.Remove(p);Kill(p);}
  }
  f.pages++;
- var items=Decode(raw,f.kind).ToArray();f.entries.UnionWith(items);
+ string[] items;
+ try{items=Decode(raw,f.kind).ToArray();}catch(ArgumentException){if(!Structured(f.kind))throw;f.status="Invalid feed JSON";return f;}catch(FormatException){f.status="Unexpected feed format";return f;}
+ if(Structured(f.kind)&&items.Length==0){f.status="No eligible IR rows";return f;}
+ f.entries.UnionWith(items);
  if(f.kind=="html"){
  f.expected=Math.Max(f.expected,Expected(raw));
  dynamicTable=(f.name=="Proxy5"&&NoRows(raw)!="Empty list"&&raw.Trim()!="")||NoRows(raw)=="Dynamic table"||Regex.IsMatch(raw,@"(?i)(pagination|load-more|page-next)");
@@ -993,7 +1029,7 @@ class Check:Form {
  if(busy)return;
  if(!saveEnabled){MessageBox.Show("History is unavailable. Check the data folder and history.tsv before restarting.");return;}
  string retest=null;
- using(var f=new Form{Text="IranTest 10.2   /   Proxy history",Font=Font,ClientSize=new Size(1000,470),StartPosition=FormStartPosition.CenterParent,BackColor=Color.White,MinimumSize=new Size(850,420)}){
+ using(var f=new Form{Text="IranTest 10.3   /   Proxy history",Font=Font,ClientSize=new Size(1000,470),StartPosition=FormStartPosition.CenterParent,BackColor=Color.White,MinimumSize=new Size(850,420)}){
  var grid=new ListView{View=View.Details,FullRowSelect=true,MultiSelect=false,HideSelection=false,Bounds=new Rectangle(16,54,968,310),Anchor=AnchorStyles.Left|AnchorStyles.Right|AnchorStyles.Top|AnchorStyles.Bottom};
  string[] heads={"Proxy","Download","Avg KiB/s","Website","Avg sec","Last pass (UTC)","Fails D / W","Status"};
  int[] sizes={216,115,89,115,81,150,95,84};
@@ -1067,13 +1103,36 @@ class Check:Form {
  }
  scanned=group.ToArray();
  }
- static string Rows(Feed[] group,HashSet<string> tested,HashSet<string> passed){
- var sb=new StringBuilder();
- sb.AppendLine(String.Format("{0,-20}{1,6}{2,8}{3,8}{4,8}{5,7}   Status","Source","Pages","Unique","Tested","Passed","Rate"));
- foreach(var f in group){
- int n=tested==null?0:f.entries.Count(tested.Contains),v=passed==null?0:f.entries.Count(passed.Contains);
- sb.AppendLine(String.Format("{0,-20}{1,6}{2,8}{3,8}{4,8}{5,7}   {6}",f.name,f.kind=="local"?"-":f.pages.ToString(),f.entries.Count,tested==null?"-":n.ToString(),n==0?"-":v.ToString(),n==0?"-":(100.0*v/n).ToString("0.#")+"%",f.status));
+ static string Provider(Feed f){
+ if(f.kind=="local")return "";
+ foreach(string p in new[]{"ProxyHub","ProxySpace","Databay"})if(f.name.StartsWith(p+" "))return p;
+ return f.name;
  }
+ static Dictionary<string,string> Owners(Feed[] group){
+ var owners=new Dictionary<string,string>();
+ foreach(var f in group){
+ string provider=Provider(f);if(provider=="")continue;
+ foreach(var key in f.entries){
+ string previous;
+ if(!owners.TryGetValue(key,out previous))owners[key]=provider;
+ else if(previous!=provider)owners[key]="";
+ }
+ }
+ return owners;
+ }
+ static string Rows(Feed[] group,HashSet<string> tested,HashSet<string> passed){
+ var sb=new StringBuilder();var owners=Owners(group);
+ const string format="{0,-19}{1,6}{2,8}{3,11}{4,8}{5,8}{6,18}{7,8}   {8}";
+ sb.AppendLine(String.Format(format,"Source","Pages","Unique","Exclusive","Tested","Passed","Exclusive passes","Rate","Status"));
+ foreach(var f in group){
+ bool local=f.kind=="local";
+ int n=tested==null?0:f.entries.Count(tested.Contains),v=passed==null?0:f.entries.Count(passed.Contains);
+ int only=0,wins=0;
+ if(!local)foreach(var key in f.entries)if(owners[key]!=""){only++;if(passed!=null&&passed.Contains(key))wins++;}
+ sb.AppendLine(String.Format(format,f.name,local?"-":f.pages.ToString(),f.entries.Count,local?"-":only.ToString(),tested==null?"-":n.ToString(),n==0?"-":v.ToString(),local||n==0?"-":wins.ToString(),n==0?"-":(100.0*v/n).ToString("0.#")+"%",f.status));
+ }
+ sb.AppendLine("Exclusive = listed by just one provider in this import. History and manual imports are excluded.");
+ sb.AppendLine("Exclusive passes = those entries that passed. Rows for the same provider may overlap.");
  return sb.ToString();
  }
  string ReportText(){
@@ -1082,7 +1141,7 @@ class Check:Form {
  sb.AppendLine(lastMode+"     |     "+testedKeys.Count+" distinct tested     "+passedKeys.Count+" passed");
  sb.Append(Rows(scanned,testedKeys,passedKeys));
  sb.AppendLine("Shared proxies count for each source that listed them. Each proxy is tested once plus any retry.");
- sb.AppendLine("Rates use completed tests only. A dash means no tests. Manual reviews update the same record.");
+ sb.AppendLine("Rates use completed tests only. A dash means pending or not applicable. Manual reviews update the same record.");
  sb.AppendLine();
  }
  if(imported.Length>0&&!imported.All(f=>scanned.Contains(f)))sb.AppendLine(scanned.Length==0?"Most recent refresh":"Most recent refresh (separate from the scan above)").Append(Rows(imported,null,null));
@@ -1132,7 +1191,7 @@ class Check:Form {
  return keys.ToArray();
  }
  void SourceDialog(){
- using(var f=new Form{Text="IranTest 10.2   /   Sources and results",ClientSize=new Size(994,615),MinimumSize=new Size(940,610),StartPosition=FormStartPosition.CenterParent,Font=Font,BackColor=Color.White}){
+ using(var f=new Form{Text="IranTest 10.3   /   Sources and results",ClientSize=new Size(994,615),MinimumSize=new Size(940,610),StartPosition=FormStartPosition.CenterParent,Font=Font,BackColor=Color.White}){
  var text=new TextBox{ReadOnly=true,Multiline=true,WordWrap=false,ScrollBars=ScrollBars.Both,Font=new Font("Consolas",10),Bounds=new Rectangle(14,68,965,403),Anchor=AnchorStyles.Left|AnchorStyles.Right|AnchorStyles.Top|AnchorStyles.Bottom};
  var msg=new Label{Bounds=new Rectangle(14,483,925,60),Anchor=AnchorStyles.Bottom|AnchorStyles.Left,ForeColor=Color.Teal};
  var proto=new ComboBox{Bounds=new Rectangle(14,558,177,30),DropDownStyle=ComboBoxStyle.DropDownList,Anchor=AnchorStyles.Bottom|AnchorStyles.Left};
@@ -1182,6 +1241,7 @@ class Check:Form {
  clear.Click+=(a,b)=>{extra=null;update();};
  copyReport.Click+=(a,b)=>CopyText(text.Text);
  f.Controls.AddRange(new Control[]{text,msg,proto,add,clear,copyReport,close});f.CancelButton=close;
+ f.Load+=(s,e)=>{var area=Screen.FromControl(this).WorkingArea;f.ClientSize=new Size(Math.Min(1140,area.Width-32),Math.Min(720,area.Height-50));f.Location=new Point(area.Left+(area.Width-f.Width)/2,area.Top+(area.Height-f.Height)/2);};
  f.Shown+=(s,e)=>{text.Select(0,0);text.ScrollToCaret();};update();using(var timer=new System.Windows.Forms.Timer{Interval=1000}){
  timer.Tick+=(a,b)=>{if(!String.Equals(text.Text,ReportText(),StringComparison.Ordinal)||add.Enabled==busy)update();};timer.Start();f.ShowDialog(this);}
  }}
@@ -1262,7 +1322,7 @@ class Check:Form {
  }
  [System.Runtime.InteropServices.DllImport("user32.dll",CharSet=System.Runtime.InteropServices.CharSet.Unicode,EntryPoint="SendMessageW")] static extern IntPtr Cue(IntPtr hwnd,int message,IntPtr flag,string value);
  void SetupWeb(){
- ClientSize=new Size(904,690);Text="IranTest 10.2   /   Download and website checks";
+ ClientSize=new Size(904,690);Text="IranTest 10.3   /   Download and website checks";
   other.SetBounds(18,640,133,34);other.Text="Browser info";
  var info=new Label{Text="Opening a browser makes a new connection.",Bounds=new Rectangle(465,646,426,46)};
  Controls.AddRange(new Control[]{other,info});
@@ -1653,6 +1713,13 @@ class Check:Form {
  }
 
  static void SourceTests(){
+ if(Feeds().Count()!=19||Feeds().Select(x=>x.url).Distinct().Count()!=19)throw new Exception("Feed definitions");
+ var hp=Decode(@"[{""country"":""IR"",""ip"":""1.2.3.4"",""port"":80,""protocols"":[""http"",""https"",""socks5""]},{""country"":""DE"",""ip"":""2.2.2.2"",""port"":80,""protocols"":[""http""]}]","hp").Distinct().ToArray();
+ if(hp.Length!=2||!hp.Contains("http://1.2.3.4:80"))throw new Exception("Hproxy");
+ string health=@"[{""country"":""IR"",""host"":""1.2.3.4"",""port"":80,""protocol"":""https"",""threat"":""unknown""}]";
+ if(Decode(health,"health").Single()!="http://1.2.3.4:80"||Decode(health.Replace("unknown","scanner"),"health").Any()||Decode(health.Replace("1.2.3.4","127.0.0.1"),"health").Any())throw new Exception("Health");
+ string mono=@"[{""geolocation"":{""country"":{""iso_code"":""IR""}},""host"":""1.2.3.4"",""port"":80,""protocol"":""socks4""}]";
+ if(Decode(mono,"mono").Single()!="socks4://1.2.3.4:80"||Decode(mono.Replace("IR","US"),"mono").Any())throw new Exception("Monosans");
  var hub=new Uri("https://proxyhub.me/en/ir-free-proxy-list.html");
  var real=Pages("<a class='page-link' href='?page=2'>? 2</a><a href='?page=11'>» 11</a><a href='https://other.example/?page=5'>› 5</a>",hub).OrderBy(PageNumber).ToArray();
  if(real.Length!=2||PageNumber(real[0])!=2||PageNumber(real[1])!=11)throw new Exception("ProxyHub arrows");
@@ -1673,6 +1740,12 @@ class Check:Form {
  imported=new[]{a,b};scope.SelectedIndex=0;
  BeginReport("",new[]{"one","two"});Score("one",true);Score("two",false);
  if(testedKeys.Count!=2||passedKeys.Count!=1||!ReportText().Contains("100%")||!ReportText().Contains("50%"))throw new Exception("Source attribution");
+ var combined=new Feed("ProxyHub","","html");var part=new Feed("ProxyHub http","","html");var hist=new Feed("Saved history","","local");
+ combined.entries.Add("two");part.entries.Add("two");hist.entries.Add("two");
+ if(Owners(new[]{combined,part,hist})["two"]!="ProxyHub"||Owners(new[]{a,b})["one"]!="")throw new Exception("Provider overlap");
+ Score("two",true);
+ if(!Regex.IsMatch(Rows(new[]{a,b},testedKeys,passedKeys),@"A\s+0\s+2\s+1\s+2\s+2\s+1\s+100%"))throw new Exception("Exclusive passes");
+ Score("two",false);
  Score("one",false);if(passedKeys.Count!=0)throw new Exception("Reassessment");
  var replacement=new Feed("A","","html");replacement.entries.Add("three");
  PublishOne(replacement);

@@ -1,9 +1,24 @@
-IranTest 10.2 for Windows
+IranTest 10.3 for Windows
 
-Upgrade from 10.0 or 10.1
-Close the older application. Extract into a new writable folder and use History > Import to select the old IranTest10-Data\history.tsv, or replace the four program files beside your existing IranTest10-Data folder to keep settings and history. The executable is still named IranTest10.exe. The title bar shows 10.2.
+Upgrade from 10.0, 10.1 or 10.2
+Close the older application. Extract into a new writable folder and use History > Import to select the old IranTest10-Data\history.tsv, or replace the four program files beside your existing IranTest10-Data folder to keep settings and history. The executable is still named IranTest10.exe. The title bar shows 10.3.
 
-Source refresh in 10.2
+Automatic sources in 10.3
+Smart scan, Fresh only and Refresh lists now include 19 feeds from 10 providers. No keys or sign-in are required. The new sources use public files hosted on GitHub. All five depend on access to raw.githubusercontent.com. A failed feed leaves the others running. Smart scan can use a previous list for up to 24 hours.
+
+Databay provides separate Iran HTTP, SOCKS4 and SOCKS5 lists. ProxyScrape provides an Iran list with protocols. Hproxy and Monosans provide global JSON lists filtered locally by country code IR. Free Proxy Health provides Iran JSON. The app skips rows in that feed with a specific threat flag, accepting absent, unknown or none. This filter applies only to that feed. Another provider can independently list the same endpoint. No public proxy is guaranteed safe.
+For Hproxy and Free Proxy Health, HTTPS capability is interpreted as HTTP CONNECT. Every candidate still needs testing. Sources are refreshed in parallel and results are merged before testing.
+
+Exclusive counts protocol/IP/port combinations listed by just one provider in the current import. Exclusive passes counts those that passed your target check. Multiple rows from one provider can show the same exclusive entry. Do not add rows together. Saved history and manual file imports do not compete for exclusivity. Missing or cached feeds can change these counts.
+
+Provider references
+https://github.com/databay-labs/free-proxy-list
+https://github.com/hproxy-com/free-proxy-list
+https://github.com/xyzs996/free-proxy-health-list
+https://github.com/monosans/proxy-list
+https://github.com/ProxyScrape/free-proxy-list
+
+Source refresh
 In Sources, choose a feed and click Refresh selected to import that list alone. This updates the list for future use. The previous scan keeps its original results. Refresh lists updates all sources.
 
 Smart scan can supplement an incomplete or unavailable feed with its saved entries for up to 24 hours. The report shows cached additions and cache age. Cached entries still need testing. Fresh only skips this fallback. The per-source files in IranTest10-Data are separate from successful proxy history. Keep that folder private.

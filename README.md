@@ -1,6 +1,6 @@
-# IranTest 10.2
+# IranTest 10.3
 
-**[Download IranTest10.zip for Windows](https://github.com/Rabouali75/IranTest/releases/latest/download/IranTest10.zip)** · [Release notes](https://github.com/Rabouali75/IranTest/releases/latest)
+**[Download IranTest10.zip for Windows](https://github.com/Rabouali75/IranTest/releases/download/v10.3/IranTest10.zip)** · [Release notes](https://github.com/Rabouali75/IranTest/releases/tag/v10.3)
 
 Extract the ZIP into a writable folder and run `IranTest10.exe`. No installer or compiler is needed. The **Code > Download ZIP** menu contains source files only.
 
@@ -18,14 +18,18 @@ You need Windows with .NET Framework 4.8 and `curl.exe`. Website mode also needs
 
 The app reads HTTP, HTTPS, SOCKS4 and SOCKS5 listings from ProxySpace, ProxyHub, Proxy5, Proxifly and Litport. **Sources** shows import counts, duplicate entries and errors. Listings can be stale. The optional exit-country check contacts Cloudflare.
 
-## Source updates in 10.2
+## Automatic sources
+
+Starting with 10.3, both Website and Download can read 19 feeds from 10 providers. The five additions are [Databay](https://github.com/databay-labs/free-proxy-list), [Hproxy](https://github.com/hproxy-com/free-proxy-list), [Free Proxy Health](https://github.com/xyzs996/free-proxy-health-list), [Monosans](https://github.com/monosans/proxy-list) and [ProxyScrape](https://github.com/ProxyScrape/free-proxy-list). These feeds require access to `raw.githubusercontent.com`. No signup or API key is needed. IranTest filters global lists to Iran locally and skips entries flagged as threats in the Free Proxy Health feed. Other feeds can still list those endpoints.
+
+**Exclusive** counts protocol, IP and port combinations listed by only one provider in the current import. **Exclusive passes** counts how many of those passed your test. Multiple rows from one provider can overlap. History and manual imports are excluded from this comparison.
 
 - **Sources → Refresh selected** updates one provider without repeating the full import. Run a new scan to test the updated list.
 - ProxyHub follows numbered next-page arrows. The report shows pages read, entries, completed tests and passes per source. A proxy listed by several providers counts toward each provider's results but is tested once, plus any eligible retry.
 - **Smart scan** can fill gaps from a source's last usable list for up to 24 hours. The report labels cached additions. **Fresh only** skips this fallback.
 - Proxy5 can require browser verification. IranTest stops that import and continues with the remaining providers. If needed, use **Open Proxy5 exports** and **Import proxy list** for an optional public Iran JSON, CSV or TXT export. The file stays in the current session. Successful proxies can enter history.
 
-**Upgrading from 10 or 10.1** — Close IranTest and extract the release ZIP beside your existing `IranTest10-Data` folder. Replace the program files to retain your history and settings.
+**Upgrading from an earlier 10.x release** — Close IranTest and extract the release ZIP beside your existing `IranTest10-Data` folder. Replace the program files to retain your history and settings.
 
 ## Scan modes and history
 
